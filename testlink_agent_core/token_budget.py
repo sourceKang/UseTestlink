@@ -23,6 +23,23 @@ def _metric(characters: int) -> dict[str, int]:
     return {"characters": characters, "estimated_tokens": estimated_tokens(characters)}
 
 
+# Instruction text each task skill makes the agent read before it starts: the skill itself plus the
+# documents it tells the agent to read first. Full reference documents read only on demand are excluded.
+TASK_READS: dict[str, tuple[str, ...]] = {
+    "qa_report_import": (".agents/skills/qa-report-import/SKILL.md", "docs/quickref-workflow.md"),
+    "testlink_execution": (".agents/skills/testlink-execution/SKILL.md", "docs/quickref-workflow.md"),
+    "testlink_testcase_maintenance": (
+        ".agents/skills/testlink-testcase-maintenance/SKILL.md",
+        ".agents/skills/testlink-testcase-maintenance/references/protected-write.md",
+    ),
+    "redmine_issue": (".agents/skills/redmine-issue/SKILL.md", "docs/quickref-redmine.md"),
+}
+
+
+def _read_chars(root: Path, relative: str) -> int:
+    return len((root / relative).read_text(encoding="utf-8"))
+
+
 def build_token_budget_report(repository_root: str | Path) -> dict[str, Any]:
     root = Path(repository_root)
     all_schema_chars = sum(
@@ -52,6 +69,10 @@ def build_token_budget_report(repository_root: str | Path) -> dict[str, Any]:
                 "reduction_percent_vs_all": round((1 - characters / all_schema_chars) * 100, 1),
             }
             for name, characters in scenarios.items()
+        },
+        "task_instruction_reads": {
+            name: {**_metric(sum(_read_chars(root, path) for path in paths)), "files": list(paths)}
+            for name, paths in TASK_READS.items()
         },
         "always_loaded_instructions": {
             "AGENTS.md": _metric(len((root / "AGENTS.md").read_text(encoding="utf-8"))),
