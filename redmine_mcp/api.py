@@ -630,23 +630,37 @@ def _named_ref(value: Any) -> dict[str, Any] | None:
     return {"id": value.get("id"), "name": str(value.get("name") or "").strip()}
 
 
+def _is_empty_value(value: Any) -> bool:
+    return value is None or value == "" or value == [] or value == {}
+
+
+def _without_nulls(values: dict[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in values.items() if value is not None}
+
+
 def _safe_issue_detail(
     issue: dict[str, Any],
     client: RedmineClient,
     status_names: dict[str, str],
 ) -> dict[str, Any]:
+    """Project an issue to its safe fields, leaving out empty values to keep the response small.
+
+    Custom fields with an empty value are listed only by ID in `empty_custom_field_ids`; a key
+    missing from an issue, journal, or journal detail means its value is null. Every journal and
+    attachment is kept.
+    """
     custom_fields = []
+    empty_custom_field_ids = []
+    field_names: dict[str, str] = {}
     for field in issue.get("custom_fields") if isinstance(issue.get("custom_fields"), list) else []:
         if not isinstance(field, dict):
             continue
-        custom_fields.append(
-            {
-                "id": field.get("id"),
-                "name": str(field.get("name") or "").strip(),
-                "value": field.get("value"),
-            }
-        )
-    field_names = {str(field["id"]): field["name"] for field in custom_fields}
+        name = str(field.get("name") or "").strip()
+        field_names[str(field.get("id"))] = name
+        if _is_empty_value(field.get("value")):
+            empty_custom_field_ids.append(field.get("id"))
+            continue
+        custom_fields.append({"id": field.get("id"), "name": name, "value": field.get("value")})
     journals = []
     for journal in issue.get("journals") if isinstance(issue.get("journals"), list) else []:
         if not isinstance(journal, dict):
@@ -659,7 +673,7 @@ def _safe_issue_detail(
             name = str(detail.get("name") or "")
             is_status = prop == "attr" and name == "status_id"
             details.append(
-                {
+                _without_nulls({
                     "property": prop,
                     "name": name,
                     "field_name": field_names.get(name) if prop == "cf" else None,
@@ -667,18 +681,23 @@ def _safe_issue_detail(
                     "new_value": detail.get("new_value"),
                     "old_label": status_names.get(str(detail.get("old_value"))) if is_status else None,
                     "new_label": status_names.get(str(detail.get("new_value"))) if is_status else None,
-                }
+                })
             )
-        journals.append(
+        entry: dict[str, Any] = _without_nulls(
             {
                 "id": journal.get("id"),
                 "user": _named_ref(journal.get("user")),
-                "notes": str(journal.get("notes") or ""),
-                "private": bool(journal.get("private_notes")),
                 "created_on": journal.get("created_on"),
-                "details": details,
             }
         )
+        notes = str(journal.get("notes") or "")
+        if notes:
+            entry["notes"] = notes
+        if journal.get("private_notes"):
+            entry["private"] = True
+        if details:
+            entry["details"] = details
+        journals.append(entry)
     attachments = []
     for attachment in issue.get("attachments") if isinstance(issue.get("attachments"), list) else []:
         if not isinstance(attachment, dict):
@@ -693,7 +712,7 @@ def _safe_issue_detail(
             }
         )
     issue_id = str(issue.get("id") or "")
-    return {
+    return _without_nulls({
         "id": issue_id,
         "url": client.issue_url(issue_id),
         "subject": str(issue.get("subject") or ""),
@@ -713,11 +732,12 @@ def _safe_issue_detail(
         "updated_on": issue.get("updated_on"),
         "closed_on": issue.get("closed_on"),
         "custom_fields": custom_fields,
+        "empty_custom_field_ids": empty_custom_field_ids,
         "journals": journals,
         "journal_count": len(journals),
         "attachments": attachments,
         "attachment_count": len(attachments),
-    }
+    })
 
 
 def redmine_get_issue(

@@ -43,8 +43,15 @@ Bug creation, comments, subject/description edits, and issue closes default to p
 priority, project, author, assignee, category, fixed version, custom fields, and the journal
 (comment/change) history with attachments metadata. It never returns watchers, spent/estimated
 hours, or any other field beyond this safe projection, and it never writes. Journal details carry
-`field_name` for custom-field changes and `old_label`/`new_label` for status changes; a field hidden
-from the current tracker has `field_name: null`. Custom field names are whitespace-trimmed.
+`field_name` for custom-field changes and `old_label`/`new_label` for status changes. Custom field
+names are whitespace-trimmed.
+
+To keep the response small, empty values are left out and nothing else: custom fields whose value
+is empty (`""`, `[]`, null) are listed only by ID in `empty_custom_field_ids`; a key missing from
+the issue, a journal, or a journal detail means null (for example no `field_name` for a field hidden
+from the current tracker, no `old_value` for a field that was unset); a journal has `notes` only when
+it has text, `private: true` only for private notes, and `details` only when there are changes.
+Every journal and attachment is returned; there is no journal limit.
 
 `redmine_list_projects` pages through every project server-side and returns
 `id`/`identifier`/`name`/`status`, plus `total_count`, `fetched_count`, and `truncated` (true only
