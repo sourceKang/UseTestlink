@@ -260,12 +260,34 @@ TOOLS: list[dict[str, Any]] = [
         ),
         "annotations": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True},
     },
+    {
+        "name": "redmine_close_issue",
+        "description": (
+            "Preview by default or close one issue after a human confirmed the preview digest; "
+            "status_id must be an explicit closed status; fails if the status changed since preview."
+        ),
+        "inputSchema": schema(
+            {
+                "issue_id": string("Issue ID."),
+                "status_id": string("Closed status ID the user confirmed, e.g. from metadata statuses."),
+                "notes": string("Optional closing comment."),
+                "expected_current_status_id": string("Optional; reject if the current status differs."),
+                "template_file": string("Validated project template JSON."),
+                "write": {"type": "boolean", "default": False},
+                "preview_digest": string("Digest from the reviewed preview."),
+                "audit_dir": string("Writable absolute audit directory."),
+            },
+            ["operation_id", "environment", "issue_id", "status_id"],
+        ),
+        "annotations": {"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True},
+    },
 ]
 
 
 TOOLSET_ENV = "REDMINE_MCP_TOOLSET"
 # An unset toolset exposes only reads; bug creation and comments ("issue", "integration",
-# "all") and subject/description edits ("issue", "all") are explicit opt-ins.
+# "all") and subject/description edits ("issue", "all") are explicit opt-ins. Closing issues
+# ("close", "all") is its own opt-in that no usage preset includes.
 DEFAULT_TOOLSET = "discovery"
 TOOLSETS: dict[str, set[str]] = {
     "discovery": {
@@ -288,6 +310,7 @@ TOOLSETS: dict[str, set[str]] = {
         "redmine_update_subject",
         "redmine_update_description",
     },
+    "close": {"redmine_get_issue", "redmine_get_project_metadata", "redmine_close_issue"},
     "metadata": {
         "redmine_health",
         "redmine_list_projects",

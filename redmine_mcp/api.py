@@ -1718,6 +1718,345 @@ def redmine_update_description(*, description: str, **kwargs: Any) -> dict[str, 
     return _update_issue_text_field(field="description", value=description, **kwargs)
 
 
+_CLOSE_ACTION = "close-issue"
+# Fields a close must leave alone; the readback reports any that moved.
+_CLOSE_GUARDED_REFS = tuple(name for name in _UPDATE_GUARDED_REFS if name != "status")
+
+
+def _status_id_value(value: Any, name: str) -> int:
+    raw = str(value if value is not None else "").strip()
+    if not raw.isdigit() or int(raw) <= 0:
+        raise RedmineMcpError(f"{name} must be a positive integer status ID.", code="INVALID_ARGUMENT")
+    return int(raw)
+
+
+def _status_ref(status: dict[str, Any] | None) -> dict[str, Any]:
+    status = status or {}
+    return {
+        "id": int(status.get("id") or 0),
+        "name": str(status.get("name") or ""),
+        "is_closed": bool(status.get("is_closed")),
+    }
+
+
+def _close_snapshot(issue: dict[str, Any]) -> dict[str, str]:
+    snapshot: dict[str, str] = {}
+    for name in _CLOSE_GUARDED_REFS:
+        value = issue.get(name)
+        snapshot[name] = str(value.get("id") or "") if isinstance(value, dict) else ""
+    for name in _UPDATABLE_TEXT_FIELDS:
+        snapshot[name] = _normalize_text_field(str(issue.get(name) or "")).strip()
+    return snapshot
+
+
+def _issue_status_id(issue: dict[str, Any]) -> int:
+    status = issue.get("status")
+    return int(status.get("id") or 0) if isinstance(status, dict) else 0
+
+
+def redmine_close_issue(
+    *,
+    operation_id: str,
+    environment: str,
+    issue_id: str,
+    status_id: Any,
+    notes: str | None = None,
+    expected_current_status_id: Any = None,
+    template_file: str | None = None,
+    write: bool = False,
+    preview_digest: str | None = None,
+    env_file: str | None = None,
+    audit_dir: str = DEFAULT_AUDIT_DIR,
+    timeout: int = DEFAULT_TIMEOUT_SECONDS,
+) -> dict[str, Any]:
+    """Preview, then close one existing issue after a human confirmed the preview digest.
+
+    The caller names the closed status explicitly; it must be a Redmine status with
+    `is_closed: true`, it is never guessed. The digest binds the issue ID, its status read at
+    preview time, the target status and the closing note, so an issue whose status moved after
+    preview is not closed. The PUT body carries only `status_id` and the optional note.
+    """
+    attempt_audit_id: str | None = None
+    selected_issue_id = ""
+    current_status: dict[str, Any] | None = None
+    target_status: dict[str, Any] | None = None
+    selected_notes = ""
+    status_written = False
+    verification: dict[str, Any] | None = None
+    format_validation: dict[str, Any] | None = None
+    try:
+        settings, client = _runtime(env_file, timeout)
+        selected = validate_environment(environment, settings.environment)
+        selected_issue_id = _require_text("issue_id", issue_id)
+        target_status_id = _status_id_value(status_id, "status_id")
+        expected_status_id = (
+            None
+            if expected_current_status_id in (None, "")
+            else _status_id_value(expected_current_status_id, "expected_current_status_id")
+        )
+        selected_notes = _normalize_text_field(str(notes or "")).strip()
+        if selected_notes and _DESCRIPTION_CONTROL_RE.search(selected_notes):
+            raise RedmineMcpError("notes must not contain control characters.", code="INVALID_ARGUMENT")
+        text_format: dict[str, Any] | None = None
+        if selected_notes:
+            selected_template = load_template(template_file or settings.template_file or None)
+            text_format = (validate_template(selected_template) if selected_template else {}).get("text_format")
+            format_validation = validate_redmine_text(
+                selected_notes, text_format, environment=selected, field="notes"
+            )
+
+        statuses = {int(item.get("id") or 0): item for item in client.get_issue_statuses()}
+        closed_choices = [
+            f"{item.get('name')} ({status_key})"
+            for status_key, item in sorted(statuses.items())
+            if item.get("is_closed")
+        ]
+        if target_status_id not in statuses:
+            raise RedmineMcpError(
+                f"Status {target_status_id} does not exist in Redmine. Closed statuses: "
+                f"{', '.join(closed_choices) or 'none'}.",
+                code="INVALID_ARGUMENT",
+            )
+        target_status = _status_ref(statuses[target_status_id])
+        if not target_status["is_closed"]:
+            raise RedmineMcpError(
+                f"Status {target_status['name']} ({target_status_id}) is not a closed status; this tool "
+                f"only closes issues. Closed statuses: {', '.join(closed_choices) or 'none'}.",
+                code="STATUS_NOT_CLOSED",
+            )
+
+        before = client.get_issue(selected_issue_id)
+        current_id = _issue_status_id(before)
+        current_status = _status_ref(
+            {**(before.get("status") or {}), "is_closed": bool((statuses.get(current_id) or {}).get("is_closed"))}
+        )
+        issue_url = client.issue_url(selected_issue_id)
+
+        if write:
+            # Resume: an earlier attempt with this digest already closed the issue.
+            for previous_path, previous in find_operation_audits(operation_id, _CLOSE_ACTION, audit_dir):
+                if (
+                    previous.get("preview_digest") != preview_digest
+                    or previous.get("issue_id") != selected_issue_id
+                    or (previous.get("target_status") or {}).get("id") != target_status_id
+                    or current_id != target_status_id
+                ):
+                    continue
+                if previous.get("status") != "closed":
+                    write_operation_audit(
+                        {**previous, "status": "closed", "recovered": True, "finished_at": utc_now_iso()},
+                        audit_dir,
+                        audit_id=previous_path.name,
+                    )
+                return _success(
+                    {
+                        "schema_version": CONTRACT_SCHEMA_VERSION,
+                        "operation_id": operation_id,
+                        "environment": selected,
+                        "preview_digest": str(preview_digest),
+                        "status": "skipped-resume",
+                        "issue_id": selected_issue_id,
+                        "issue_url": issue_url,
+                        "audit_id": previous_path.name,
+                    }
+                )
+
+        if expected_status_id is not None and expected_status_id != current_id:
+            raise RedmineMcpError(
+                f"Issue {selected_issue_id} status is now {current_status['name']} ({current_id}), not the "
+                f"expected status {expected_status_id}; it was changed by someone else. Review it and run "
+                "a new preview.",
+                code="STATUS_CHANGED",
+            )
+        warnings: list[str] = []
+        if format_validation is not None:
+            warnings.extend(
+                str(item.get("message") or "Redmine text format warning.")
+                for item in format_validation["warnings"]
+            )
+        if current_id == target_status_id:
+            action = "no-change"
+            warnings.append(f"Issue {selected_issue_id} is already {target_status['name']}; nothing to write.")
+        elif current_status["is_closed"]:
+            action = "blocked"
+            warnings.append(
+                f"Issue {selected_issue_id} is already closed as {current_status['name']}; moving it between "
+                "closed statuses is not a close."
+            )
+        elif format_validation is not None and not format_validation["valid"]:
+            action = "blocked"
+            warnings.append("Redmine closing note format validation failed.")
+        else:
+            action = _CLOSE_ACTION
+        write_fields = ["status_id", "notes"] if selected_notes else ["status_id"]
+        plan = {
+            "schema_version": CONTRACT_SCHEMA_VERSION,
+            "operation_id": _require_text("operation_id", operation_id, max_length=128),
+            "environment": selected,
+            "action": action,
+            "planned_write": action == _CLOSE_ACTION,
+            "issue_id": selected_issue_id,
+            "current_status": current_status,
+            "target_status": target_status,
+            "notes": selected_notes,
+            "write_fields": write_fields,
+            "text_format": text_format,
+            "format_validation": format_validation,
+            "warnings": warnings,
+        }
+        assert_safe_contract(plan)
+        if not write:
+            preview = {
+                "schema_version": CONTRACT_SCHEMA_VERSION,
+                "operation_id": operation_id,
+                "environment": selected,
+                "mode": "preview",
+                "preview_digest": payload_digest(plan),
+                "planned_write": plan["planned_write"],
+                "action": action,
+                "issue_id": selected_issue_id,
+                "issue_url": issue_url,
+                "subject": str(before.get("subject") or ""),
+                "status_change": {"from": current_status, "to": target_status},
+                "notes": selected_notes,
+                "write_fields": write_fields,
+                "warnings": warnings,
+            }
+            if format_validation is not None:
+                preview["text_format"] = text_format
+                preview["format_validation"] = format_validation
+            return _success(preview)
+        try:
+            validate_preview_digest(plan, str(preview_digest or ""))
+        except ContractError as exc:
+            raise RedmineMcpError(
+                f"{exc} Issue {selected_issue_id} is now {current_status['name']} ({current_id}); "
+                "if it changed after preview, review it and run a new preview.",
+                code="PREVIEW_DIGEST_MISMATCH",
+            ) from exc
+        if not plan["planned_write"]:
+            raise RedmineMcpError("; ".join(warnings) or "Redmine close is blocked.", code="WRITE_BLOCKED")
+        # The previous status stays in the local audit so a wrong close can be reopened by hand.
+        audit_values = {
+            "issue_id": selected_issue_id,
+            "previous_status": current_status,
+            "target_status": target_status,
+            "notes_sha256": _sha256(selected_notes) if selected_notes else None,
+        }
+        started_audit = write_operation_audit(
+            {
+                "schema_version": CONTRACT_SCHEMA_VERSION,
+                "operation_id": operation_id,
+                "environment": selected,
+                "action": _CLOSE_ACTION,
+                "status": "started",
+                **audit_values,
+                "preview_digest": preview_digest,
+                "format_validation": _format_validation_audit(format_validation),
+                "started_at": utc_now_iso(),
+            },
+            audit_dir,
+        )
+        attempt_audit_id = started_audit.name
+        client.close_issue(selected_issue_id, target_status_id, selected_notes or None)
+        status_written = True
+        after = client.get_issue(selected_issue_id)
+        actual_id = _issue_status_id(after)
+        before_snapshot = _close_snapshot(before)
+        after_snapshot = _close_snapshot(after)
+        changed_fields = [name for name in before_snapshot if before_snapshot[name] != after_snapshot[name]]
+        verified = actual_id == target_status_id
+        verification = {
+            "status": "verified" if verified else "verification_failed",
+            "verified": verified,
+            "expected_status_id": target_status_id,
+            "actual_status": _status_ref(
+                {**(after.get("status") or {}), "is_closed": bool((statuses.get(actual_id) or {}).get("is_closed"))}
+            ),
+            "other_fields_unchanged": not changed_fields,
+            "changed_fields": changed_fields,
+        }
+        if not verified:
+            raise RedmineMcpError(
+                "Redmine issue status readback does not match the confirmed close; the Redmine workflow "
+                "may not allow this transition for your role.",
+                code="VERIFICATION_FAILED",
+            )
+        if changed_fields:
+            warnings.append(
+                "These fields differ between the pre-write read and the readback although only the "
+                f"status was sent: {', '.join(changed_fields)}. Check the issue history."
+            )
+        audit_path = write_operation_audit(
+            {
+                "schema_version": CONTRACT_SCHEMA_VERSION,
+                "operation_id": operation_id,
+                "environment": selected,
+                "action": _CLOSE_ACTION,
+                "status": "closed",
+                **audit_values,
+                "preview_digest": preview_digest,
+                "format_validation": _format_validation_audit(format_validation),
+                "verification": verification,
+                "finished_at": utc_now_iso(),
+            },
+            audit_dir,
+            audit_id=attempt_audit_id,
+        )
+        return _success(
+            {
+                "schema_version": CONTRACT_SCHEMA_VERSION,
+                "operation_id": operation_id,
+                "environment": selected,
+                "preview_digest": str(preview_digest),
+                "status": "closed",
+                "issue_id": selected_issue_id,
+                "issue_url": issue_url,
+                "status_change": {"from": current_status, "to": target_status},
+                "verification": verification,
+                "warnings": warnings,
+                "audit_id": audit_path.name,
+            }
+        )
+    except Exception as exc:
+        audit_id = None
+        if write:
+            audit_id = _attempt_failure_audit(
+                operation_id=operation_id,
+                environment=environment,
+                action=_CLOSE_ACTION,
+                preview_digest=preview_digest,
+                error=exc,
+                audit_dir=audit_dir,
+                audit_id=attempt_audit_id,
+                details={
+                    "issue_id": selected_issue_id,
+                    "previous_status": current_status,
+                    "target_status": target_status,
+                    "notes_sha256": _sha256(selected_notes) if selected_notes else None,
+                    "status_written": status_written,
+                    "format_validation": _format_validation_audit(format_validation),
+                    "verification": verification,
+                },
+            )
+            if audit_id is None:
+                exc = RedmineMcpError(
+                    f"{exc}; additionally, the required Redmine audit record could not be written.",
+                    code="AUDIT_WRITE_FAILED",
+                )
+        failure = _failure(operation_id, f"redmine-close-{'write' if write else 'preview'}", exc)
+        if status_written:
+            failure["error"]["partial_result"] = redact_secrets(
+                {
+                    "action": "status-sent",
+                    "issue_id": selected_issue_id,
+                    "verification": verification,
+                    "audit_id": audit_id,
+                }
+            )
+        return failure
+
+
 TOOLS: dict[str, Callable[..., dict[str, Any]]] = {
     "redmine_health": redmine_health,
     "redmine_search_issues": redmine_search_issues,
@@ -1731,6 +2070,7 @@ TOOLS: dict[str, Callable[..., dict[str, Any]]] = {
     "redmine_add_comment": redmine_add_comment,
     "redmine_update_subject": redmine_update_subject,
     "redmine_update_description": redmine_update_description,
+    "redmine_close_issue": redmine_close_issue,
 }
 
 
