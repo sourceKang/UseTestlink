@@ -13,6 +13,7 @@
 - 所有外部寫入預設 preview；payload 變更後舊 `preview_digest` 立即失效。
 - 僅在使用者明確確認環境、target、內容後才可 `write: true`；建立 Redmine bug 還需明確 opt-in。
 - 禁止猜測 target、數字 ID、刪除、overwrite、關單、狀態、assignee 或 fixed version；manager-only 欄位須核准環境。
+- 關單只能在使用者看過 preview（issue、目前狀態 → 明確的關閉狀態、留言）並明確確認後，由 `redmine_close_issue` 代為執行；agent 不可自行決定關單。
 - 正式 Redmine 不可因 MCP 缺失改用瀏覽器；應回報缺少的 server 或 credential path。
 - 寫入路徑必須保有 profile guard、Redmine dedupe/reuse、雙向追溯、audit JSON、冪等 resume、secret redaction 與離線測試。
 - 不得在參數、log、response、error、audit 或 git 中暴露／提交 `.env`、`local/`、report、API key、devKey、token、password。

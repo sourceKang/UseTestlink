@@ -284,6 +284,17 @@ class RedmineClient:
             raise RedmineMcpError(f"Redmine {field} must not be empty.", code="INVALID_ARGUMENT")
         return self.request_json("PUT", f"/issues/{issue_id}.json", {"issue": {field: value}})
 
+    def close_issue(self, issue_id: str | int, status_id: int, notes: str | None = None) -> dict[str, Any]:
+        """PUT only status_id (and an optional closing note); every other field is left untouched."""
+        if not str(issue_id).strip():
+            raise RedmineMcpError("Redmine issue ID is required.", code="INVALID_ARGUMENT")
+        if not isinstance(status_id, int) or isinstance(status_id, bool) or status_id <= 0:
+            raise RedmineMcpError("Redmine status_id must be a positive integer.", code="INVALID_ARGUMENT")
+        issue: dict[str, Any] = {"status_id": status_id}
+        if notes:
+            issue["notes"] = notes
+        return self.request_json("PUT", f"/issues/{issue_id}.json", {"issue": issue})
+
     def get_issue_journals(self, issue_id: str | int) -> list[dict[str, Any]]:
         response = self.request_json(
             "GET",

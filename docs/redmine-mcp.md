@@ -33,8 +33,9 @@ Do not place `REDMINE_ALLOW_MANAGER_FIELDS=true` in a shared env file. Manager-o
 - `redmine_add_comment`
 - `redmine_update_subject`
 - `redmine_update_description`
+- `redmine_close_issue`
 
-Bug creation, comments, and subject/description edits default to preview. A write call must include `write: true` and the exact `preview_digest` returned for the unchanged planned payload. The server recomputes dedupe state immediately before creation; if another actor created a matching issue after preview, the old digest is rejected and a new preview is required.
+Bug creation, comments, subject/description edits, and issue closes default to preview. A write call must include `write: true` and the exact `preview_digest` returned for the unchanged planned payload. The server recomputes dedupe state immediately before creation; if another actor created a matching issue after preview, the old digest is rejected and a new preview is required.
 
 ### Reading existing issues and resolving projects
 
@@ -197,6 +198,33 @@ no conditional update; the readback reports the result. Redmine records each edi
 journal, but an assignee may not notice a changed description: for an issue RD is already working
 on, an evidence comment is usually the better choice.
 
+### Closing an issue after human confirmation
+
+`redmine_close_issue` closes one existing issue, and only after a human reviewed the preview and
+confirmed it. It is in its own `close` toolset (also in `all`), which no usage preset includes.
+
+- `status_id` is required and must be a status whose `is_closed` is true in
+  `/issue_statuses.json` (for example `Closed`); it is never guessed. Status IDs differ per Redmine
+  instance; read them from `redmine_get_project_metadata` `statuses`. A status that is not closed
+  fails with `STATUS_NOT_CLOSED`, an unknown one with `INVALID_ARGUMENT`; both list the closed
+  statuses.
+- `notes` (optional) is the closing comment, checked with the template text-format validation.
+- Preview (default): returns the issue subject, `status_change` (`from` → `to`), the note,
+  `write_fields` (`status_id`, plus `notes` when given), and `preview_digest`. The digest binds the
+  issue ID, the status read at preview time, the target status, and the note.
+- Optional `expected_current_status_id` fails with `STATUS_CHANGED` when the status differs.
+- Write (`write: true` + `preview_digest`): re-reads the issue; if its status moved after preview,
+  the write fails with `PREVIEW_DIGEST_MISMATCH`. The PUT body is
+  `{"issue": {"status_id": <id>, "notes": "..."}}` only.
+- After the PUT it reads the issue back. A status that did not change (for example the Redmine
+  workflow does not allow this transition for your role) fails with `VERIFICATION_FAILED`; a
+  difference in other fields is reported in `verification.changed_fields`.
+- An issue already in the target status previews as `no-change`; an issue already closed in another
+  closed status previews as `blocked`. Both writes are `WRITE_BLOCKED`.
+- Audit action `close-issue` records the previous and target status, so a wrong close can be
+  reopened by hand. A retry with the same `operation_id` and `preview_digest` whose issue is already
+  in the target status returns `skipped-resume`.
+
 ## Write Policy
 
 - Open dedupe match: reuse the issue; never create a duplicate.
@@ -206,7 +234,7 @@ on, an evidence comment is usually the better choice.
 - Closed dedupe match: block and require a human decision; never reopen automatically.
 - No match: preview issue creation.
 - Comments use an `issue.notes` payload, plus `issue.uploads` only when attachments were confirmed.
-- Status, assignee, fixed version, and issue closure are not modified automatically.
+- Status, assignee, and fixed version are not modified automatically. An issue is closed only through `redmine_close_issue`, after the user confirmed the issue, the closed status, and the note in the preview; never on the agent's own judgment.
 - An existing issue's subject or description changes only through `redmine_update_subject` / `redmine_update_description`, which send that one field alone.
 - Every attempted write first creates a redacted `started` audit and updates the same record with success or failure under `<data dir>/redmine_audit/` by default (`%LOCALAPPDATA%\testlink-agent` or `TESTLINK_AGENT_DATA_DIR`; see `docs/workflow.md` Audit Locations).
 - Comment retry with the same `operation_id` and `preview_digest`: an `added` audit is skipped; a `started` or `failed` audit is first checked against the issue journals by notes digest. A matching journal marks the audit `added` (`recovered`) and skips the write, so a timeout after Redmine applied the comment does not post it twice. With no match, `started` fails closed (`INDETERMINATE_OPERATION`) and `failed` retries the write.
@@ -221,7 +249,7 @@ the normal integrated profile registers `qa-integration-agent` alone.
 command = "redmine-mcp"
 
 [mcp_servers.redmine-mcp.env]
-REDMINE_MCP_TOOLSET = "issue" # discovery, issue, metadata, integration, all, or a preset
+REDMINE_MCP_TOOLSET = "issue" # discovery, issue, close, metadata, integration, all, or a preset
 REDMINE_MCP_ENV_FILE = "C:\\Users\\<username>\\.codex\\testlink-agent\\redmine_mcp.env"
 ```
 
@@ -236,6 +264,8 @@ fails closed on unknown or empty names.
   `redmine_health`, `redmine_get_project_metadata`, `redmine_validate_template`.
 - `issue`: lookups plus bug/comment preview and write, `redmine_update_subject`, and
   `redmine_update_description`.
+- `close`: `redmine_close_issue` with `redmine_get_issue` and `redmine_get_project_metadata`; a
+  separate opt-in, for example `REDMINE_MCP_TOOLSET=manual-qa,close`.
 - `metadata`: project metadata and template validation.
 - `integration`: reserved for the qa-integration-agent child process.
 - `all`: every tool.

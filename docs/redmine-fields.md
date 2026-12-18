@@ -302,6 +302,14 @@ only that one field; status, assignee, fixed version, custom fields, and every o
 unchanged. If the field changed after the preview, the write is rejected instead of overwriting
 it. Prefer an evidence comment over a description rewrite on an issue RD is already handling.
 
+## Closing An Issue
+
+An agent never decides on its own to close an issue. A human may authorize it to close one with
+`redmine_close_issue` after reviewing the preview: the issue, its current status, the explicit
+closed status (`is_closed: true`, ID read from project metadata, never guessed), and the closing
+note. The write sends only `status_id` and the note. Reopening, moving between closed statuses,
+and any other status change remain out of scope.
+
 ## Field Discovery Checklist
 
 Before using a new corporate tracker, confirm:
