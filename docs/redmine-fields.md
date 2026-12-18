@@ -20,8 +20,9 @@ Custom field IDs differ per corporate project. Read them with `redmine_get_proje
 IDs for a project in a local, git-ignored note such as `local/docs/redmine-fields-<project>.md`;
 do not commit corporate project identifiers or field IDs to this public repository.
 
-Closing released bugs is a manual QA action in the corporate TestLink. Agents may prepare a
-read-only list of close candidates, but must never close or change the status of a Redmine issue.
+Closing released bugs is normally a manual QA action in the corporate TestLink. Agents may prepare a
+read-only list of close candidates; an agent closes an issue only through `redmine_close_issue` after
+the user confirmed it (see Closing An Issue), and never changes any other status.
 
 ## Required Target Configuration
 

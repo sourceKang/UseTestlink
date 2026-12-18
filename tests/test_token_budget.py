@@ -47,6 +47,34 @@ class TokenBudgetTests(unittest.TestCase):
         self.assertLessEqual(TOOLSETS["lookup"], TOOLSETS["execution"])
         self.assertTrue(all(tool["annotations"]["readOnlyHint"] for tool in tools_for_toolset("lookup")))
 
+    def test_task_instruction_reads_stay_under_ceilings(self) -> None:
+        # 2026-12-18: skills read docs/quickref-*.md instead of the full workflow.md / redmine-fields.md
+        # (import and execution ~6,550 -> ~1,320 tokens; redmine ~3,630 -> ~1,050).
+        # Ceilings sit a few percent above those measurements; raising one needs a stated reason.
+        ceilings = {
+            "qa_report_import": 1400,
+            "testlink_execution": 1400,
+            "testlink_testcase_maintenance": 400,
+            "redmine_issue": 1150,
+        }
+        reads = build_token_budget_report(ROOT)["task_instruction_reads"]
+        self.assertEqual(set(ceilings), set(reads))
+        for scenario, ceiling in ceilings.items():
+            with self.subTest(scenario=scenario):
+                self.assertLessEqual(reads[scenario]["estimated_tokens"], ceiling)
+
+    def test_skills_point_to_quickrefs_and_quickrefs_name_when_to_read_the_full_doc(self) -> None:
+        pairs = {
+            "qa-report-import": ("docs/quickref-workflow.md", "docs/workflow.md"),
+            "testlink-execution": ("docs/quickref-workflow.md", "docs/workflow.md"),
+            "redmine-issue": ("docs/quickref-redmine.md", "docs/redmine-fields.md"),
+        }
+        for skill, (quickref, full_doc) in pairs.items():
+            with self.subTest(skill=skill):
+                text = (ROOT / ".agents/skills" / skill / "SKILL.md").read_text(encoding="utf-8")
+                self.assertIn(quickref, text)
+                self.assertIn(f"## Read {full_doc} When", (ROOT / quickref).read_text(encoding="utf-8"))
+
     def test_common_instructions_stay_within_budget(self) -> None:
         instructions = build_token_budget_report(ROOT)["always_loaded_instructions"]
         self.assertLessEqual(instructions["AGENTS.md"]["characters"], 2500)

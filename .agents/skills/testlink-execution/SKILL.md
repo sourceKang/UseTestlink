@@ -5,7 +5,7 @@ description: Use for exact TestLink target discovery and previewing or appending
 
 # TestLink Execution
 
-使用 `testlink-mcp` 的 `execution` toolset，涉及寫入時讀 `docs/workflow.md`。
+使用 `testlink-mcp` 的 `execution` toolset，涉及寫入時讀 `docs/quickref-workflow.md`；只有其末段列出的情況才讀完整的 `docs/workflow.md`。
 
 1. 以 `testlink_resolve_execution_target` 一次解析明確 project、plan、platform、build 與 testcase external ID；零筆或多筆都停止，不猜測最接近名稱。
 2. 用 `testlink_report_execution` 產生 preview，檢查 target、status、notes、Redmine trace、operation ID 與 digest。

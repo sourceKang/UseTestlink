@@ -39,6 +39,23 @@ Adding `testlink_mark_automated` on 2026-10-28 raised TestLink `maintenance` to 
 `tests/test_token_budget.py` keeps a regression ceiling a few percent above each value. The budget test requires every task profile to stay at
 least 70% smaller than the all-server surface.
 
+## Task Instruction Reads
+
+Besides tool schemas, each task skill makes the agent read instruction text before it starts: the
+skill plus the documents it names first. The report lists this as `task_instruction_reads`
+(`TASK_READS` in `testlink_agent_core/token_budget.py`). On 2026-12-18 the skills switched from the
+full `docs/workflow.md` / `docs/redmine-fields.md` to `docs/quickref-workflow.md` /
+`docs/quickref-redmine.md`; each quickref ends with the cases that still need the full document.
+
+| Task | Before | After |
+|---|---:|---:|
+| `qa-report-import` | ~6,567 | ~1,321 |
+| `testlink-execution` | ~6,544 | ~1,308 |
+| `redmine-issue` | ~3,632 | ~1,052 |
+
+`tests/test_token_budget.py` keeps ceilings for these as well. A safety rule added to a full
+document that applies to every task must also go into its quickref.
+
 ## Runtime Controls
 
 - Default Codex registration exposes only QA import tools.
