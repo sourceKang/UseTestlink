@@ -1192,11 +1192,71 @@ class RedmineMcpApiTests(unittest.TestCase):
         status_detail, cf_detail, hidden_detail = issue["journals"][0]["details"]
         self.assertEqual(("New", "Resolved"), (status_detail["old_label"], status_detail["new_label"]))
         self.assertEqual("Test case No", cf_detail["field_name"])
-        self.assertIsNone(hidden_detail["field_name"])
+        self.assertNotIn("field_name", hidden_detail)
+        self.assertEqual("Wish", hidden_detail["old_value"])
+        self.assertNotIn("new_value", hidden_detail)
         self.assertEqual(1, issue["attachment_count"])
         self.assertNotIn("watchers", issue)
         self.assertNotIn("spent_hours", issue)
         self.assertEqual({"credentials": 0, "emails": 0}, result["result"]["redactions"])
+
+    def test_get_issue_omits_empty_values_but_keeps_every_journal(self) -> None:
+        client = FakeRedmineClient()
+        client.issue_detail_override = {
+            "id": 88,
+            "subject": "MODEL-1 crash",
+            "description": "Steps.",
+            "status": {"id": 7, "name": "Released"},
+            "assigned_to": None,
+            "due_date": None,
+            "custom_fields": [
+                {"id": 31, "name": "Test case No", "value": "PRJ-20189"},
+                {"id": 12, "name": "CSO", "value": ""},
+                {"id": 19, "name": "Region", "value": []},
+                {"id": 40, "name": "Owner", "value": None},
+                {"id": 211, "name": "AI Generated", "value": "0"},
+            ],
+            "journals": [
+                {
+                    "id": 1,
+                    "user": {"id": 3, "name": "QA"},
+                    "notes": "",
+                    "private_notes": False,
+                    "created_on": "2026-01-01T00:00:00Z",
+                    "details": [{"property": "cf", "name": "12", "old_value": None, "new_value": "x"}],
+                },
+                {"id": 2, "user": {"id": 3, "name": "QA"}, "notes": "", "created_on": "2026-01-02T00:00:00Z"},
+                {
+                    "id": 3,
+                    "user": {"id": 4, "name": "RD"},
+                    "notes": "Root cause found.",
+                    "private_notes": True,
+                    "created_on": "2026-01-03T00:00:00Z",
+                },
+            ],
+        }
+        with patch("redmine_mcp.api._runtime", return_value=(settings(), client)):
+            result = api.redmine_get_issue(
+                operation_id="operation-get-issue", environment="sandbox", issue_id="88"
+            )
+
+        issue = result["result"]["issue"]
+        self.assertEqual(
+            [{"id": 31, "name": "Test case No", "value": "PRJ-20189"}, {"id": 211, "name": "AI Generated", "value": "0"}],
+            issue["custom_fields"],
+        )
+        self.assertEqual([12, 19, 40], issue["empty_custom_field_ids"])
+        self.assertNotIn("assigned_to", issue)
+        self.assertNotIn("due_date", issue)
+        self.assertEqual(3, issue["journal_count"])
+        first, second, third = issue["journals"]
+        self.assertEqual({"id", "user", "created_on", "details"}, set(first))
+        self.assertEqual(
+            [{"property": "cf", "name": "12", "field_name": "CSO", "new_value": "x"}], first["details"]
+        )
+        self.assertEqual({"id", "user", "created_on"}, set(second))
+        self.assertEqual("Root cause found.", third["notes"])
+        self.assertTrue(third["private"])
 
     def test_get_issue_masks_embedded_credentials_and_email_local_parts(self) -> None:
         client = FakeRedmineClient()
