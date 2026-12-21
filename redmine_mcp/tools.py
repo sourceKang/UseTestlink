@@ -264,14 +264,26 @@ TOOLS: list[dict[str, Any]] = [
         "name": "redmine_close_issue",
         "description": (
             "Preview by default or close one issue after a human confirmed the preview digest; "
-            "status_id must be an explicit closed status; fails if the status changed since preview."
+            "status_id must be an explicit closed status (ID or name); the current status must be in "
+            "allowed_from (default Resolved, Released); fails if the status changed since preview."
         ),
         "inputSchema": schema(
             {
                 "issue_id": string("Issue ID."),
-                "status_id": string("Closed status ID the user confirmed, e.g. from metadata statuses."),
+                "status_id": string(
+                    "Closed status the user confirmed: ID or exact name (e.g. 5 or Closed), resolved via "
+                    "/issue_statuses.json."
+                ),
                 "notes": string("Optional closing comment."),
                 "expected_current_status_id": string("Optional; reject if the current status differs."),
+                "allowed_from": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": (
+                        "Status IDs or names the issue must currently be in; default Resolved, Released. "
+                        "Checked again at write time."
+                    ),
+                },
                 "template_file": string("Validated project template JSON."),
                 "write": {"type": "boolean", "default": False},
                 "preview_digest": string("Digest from the reviewed preview."),

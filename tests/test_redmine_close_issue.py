@@ -175,7 +175,8 @@ class RedmineCloseIssueTests(unittest.TestCase):
 
     def test_status_changed_after_preview_is_not_closed(self) -> None:
         digest = self.preview()["preview_digest"]
-        self.client.issue["status"] = {"id": 1, "name": "New"}
+        # Still in allowed_from, but not the status the user reviewed.
+        self.client.issue["status"] = {"id": 3, "name": "Resolved"}
 
         result = self.write(digest)
 
@@ -183,6 +184,70 @@ class RedmineCloseIssueTests(unittest.TestCase):
         self.assertEqual("PREVIEW_DIGEST_MISMATCH", result["error"]["error"]["code"])
         self.assertEqual([], self.client.closes)
         self.assertEqual("failed", self.audits()[0]["status"])
+
+    def test_status_moved_out_of_allowed_from_after_preview_is_rejected(self) -> None:
+        digest = self.preview()["preview_digest"]
+        self.client.issue["status"] = {"id": 1, "name": "New"}
+
+        result = self.write(digest)
+
+        self.assertFalse(result["ok"])
+        self.assertEqual("STATUS_NOT_ALLOWED", result["error"]["error"]["code"])
+        self.assertEqual([], self.client.closes)
+        self.assertEqual("failed", self.audits()[0]["status"])
+
+    def test_current_status_outside_default_allowed_from_is_rejected(self) -> None:
+        self.client.issue["status"] = {"id": 1, "name": "New"}
+
+        result = api.redmine_close_issue(**args())
+
+        self.assertFalse(result["ok"])
+        error = result["error"]["error"]
+        self.assertEqual("STATUS_NOT_ALLOWED", error["code"])
+        self.assertIn("Resolved (3), Released (7)", error["message"])
+        self.assertEqual([], self.client.closes)
+
+    def test_explicit_allowed_from_widens_or_narrows_by_id_or_name(self) -> None:
+        self.client.issue["status"] = {"id": 1, "name": "New"}
+        widened = self.preview(allowed_from=["new", "3"])
+        self.assertTrue(widened["planned_write"])
+        self.assertEqual([1, 3], [item["id"] for item in widened["allowed_from"]])
+
+        self.client.issue["status"] = {"id": 7, "name": "Released"}
+        narrowed = api.redmine_close_issue(**args(allowed_from=["Resolved"]))
+        self.assertEqual("STATUS_NOT_ALLOWED", narrowed["error"]["error"]["code"])
+
+        unknown = api.redmine_close_issue(**args(allowed_from=["Verified"]))
+        self.assertEqual("INVALID_ARGUMENT", unknown["error"]["error"]["code"])
+        self.assertEqual([], self.client.closes)
+
+    def test_default_allowed_from_and_digest_binding(self) -> None:
+        preview = self.preview()
+        self.assertEqual(
+            [{"id": 3, "name": "Resolved", "is_closed": False}, {"id": 7, "name": "Released", "is_closed": False}],
+            preview["allowed_from"],
+        )
+        widened = self.preview(allowed_from=["Resolved", "Released", "New"])
+        self.assertNotEqual(preview["preview_digest"], widened["preview_digest"])
+
+    def test_target_status_accepts_name(self) -> None:
+        by_name = self.preview(status_id="closed")
+        self.assertEqual(5, by_name["status_change"]["to"]["id"])
+        self.assertEqual(self.preview()["preview_digest"], by_name["preview_digest"])
+
+        result = self.write(by_name["preview_digest"], status_id="Closed")
+
+        self.assertTrue(result["ok"], result)
+        self.assertEqual([("88", 5, "Verified on b21, closing.")], self.client.closes)
+        self.assertEqual([3, 7], self.audits()[0]["allowed_from"])
+
+    def test_unknown_status_name_is_rejected_without_reading_issue(self) -> None:
+        result = api.redmine_close_issue(**args(status_id="Verified"))
+
+        self.assertFalse(result["ok"])
+        self.assertEqual("INVALID_ARGUMENT", result["error"]["error"]["code"])
+        self.assertIn("Closed (5)", result["error"]["error"]["message"])
+        self.assertEqual(0, self.client.reads)
 
     def test_expected_current_status_mismatch_fails(self) -> None:
         result = api.redmine_close_issue(**args(expected_current_status_id="3"))
@@ -201,7 +266,7 @@ class RedmineCloseIssueTests(unittest.TestCase):
         self.assertEqual(0, self.client.reads)
 
     def test_invalid_status_id_is_rejected_before_any_redmine_call(self) -> None:
-        for status_id in ("", "abc", "0", "-5", None):
+        for status_id in ("", "abc", "0", "-5", None):  # "abc" is an unknown name
             with self.subTest(status_id=status_id):
                 result = api.redmine_close_issue(**args(status_id=status_id))
                 self.assertFalse(result["ok"])

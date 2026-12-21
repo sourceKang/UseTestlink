@@ -210,8 +210,9 @@ on, an evidence comment is usually the better choice.
 `redmine_close_issue` closes one existing issue, and only after a human reviewed the preview and
 confirmed it. It is in its own `close` toolset (also in `all`), which no usage preset includes.
 
-- `status_id` is required and must be a status whose `is_closed` is true in
-  `/issue_statuses.json` (for example `Closed`); it is never guessed. Status IDs differ per Redmine
+- `status_id` is required: a status ID or exact status name (case-insensitive, for example
+  `Closed`), resolved through `/issue_statuses.json`. It must be a status whose `is_closed` is
+  true; it is never guessed. Status IDs differ per Redmine
   instance; read them from `redmine_get_project_metadata` `statuses`. A status that is not closed
   fails with `STATUS_NOT_CLOSED`, an unknown one with `INVALID_ARGUMENT`; both list the closed
   statuses.
@@ -219,9 +220,15 @@ confirmed it. It is in its own `close` toolset (also in `all`), which no usage p
 - Preview (default): returns the issue subject, `status_change` (`from` → `to`), the note,
   `write_fields` (`status_id`, plus `notes` when given), and `preview_digest`. The digest binds the
   issue ID, the status read at preview time, the target status, and the note.
+- `allowed_from` (optional list of status IDs or names, default `Resolved`, `Released`; default
+  names this Redmine lacks are skipped) lists the statuses the issue may be in now; any other
+  open status fails with `STATUS_NOT_ALLOWED`, in preview and again at write time. The resolved
+  IDs are part of the digest and appear in the preview and audit. A typical flow is
+  New -> Resolved -> Released -> Closed; status IDs differ per Redmine, so read them from metadata.
 - Optional `expected_current_status_id` fails with `STATUS_CHANGED` when the status differs.
-- Write (`write: true` + `preview_digest`): re-reads the issue; if its status moved after preview,
-  the write fails with `PREVIEW_DIGEST_MISMATCH`. The PUT body is
+- Write (`write: true` + `preview_digest`): re-reads the issue; if its status left `allowed_from`
+  the write fails with `STATUS_NOT_ALLOWED`, otherwise a status that moved after preview fails with
+  `PREVIEW_DIGEST_MISMATCH`. The PUT body is
   `{"issue": {"status_id": <id>, "notes": "..."}}` only.
 - After the PUT it reads the issue back. A status that did not change (for example the Redmine
   workflow does not allow this transition for your role) fails with `VERIFICATION_FAILED`; a

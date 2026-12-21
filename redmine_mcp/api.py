@@ -1750,6 +1750,55 @@ def _status_id_value(value: Any, name: str) -> int:
     return int(raw)
 
 
+_DEFAULT_CLOSE_ALLOWED_FROM = ("Resolved", "Released")
+
+
+def _resolve_status(value: Any, statuses: dict[int, dict[str, Any]], name: str) -> int:
+    """Resolve a status ID or exact status name (case-insensitive) against /issue_statuses.json."""
+    raw = str(value if value is not None else "").strip()
+    if not raw:
+        raise RedmineMcpError(f"{name} must be a status ID or name.", code="INVALID_ARGUMENT")
+    if raw.isdigit():
+        return int(raw)
+    matches = [key for key, item in statuses.items() if str(item.get("name") or "").strip().lower() == raw.lower()]
+    if len(matches) != 1:
+        known = ", ".join(f"{item.get('name')} ({key})" for key, item in sorted(statuses.items()))
+        problem = "matches several statuses" if matches else "is not a Redmine status"
+        raise RedmineMcpError(
+            f"{name} {raw!r} {problem}. Statuses: {known or 'none'}.", code="INVALID_ARGUMENT"
+        )
+    return matches[0]
+
+
+def _resolve_allowed_from(value: Any, statuses: dict[int, dict[str, Any]]) -> list[int]:
+    """Resolve allowed_from; the default names absent from this Redmine are skipped."""
+    if value in (None, "", []):
+        resolved = sorted(
+            key
+            for key, item in statuses.items()
+            if str(item.get("name") or "").strip().lower() in {n.lower() for n in _DEFAULT_CLOSE_ALLOWED_FROM}
+        )
+        if not resolved:
+            raise RedmineMcpError(
+                "None of the default allowed_from statuses (Resolved, Released) exist in this Redmine; "
+                "pass allowed_from explicitly.",
+                code="INVALID_ARGUMENT",
+            )
+        return resolved
+    items = value.split(",") if isinstance(value, str) else value
+    if not isinstance(items, (list, tuple)):
+        raise RedmineMcpError("allowed_from must be a list of status IDs or names.", code="INVALID_ARGUMENT")
+    resolved_ids: set[int] = set()
+    for item in items:
+        status_key = _resolve_status(item, statuses, "allowed_from")
+        if status_key not in statuses:
+            raise RedmineMcpError(
+                f"allowed_from status {status_key} does not exist in Redmine.", code="INVALID_ARGUMENT"
+            )
+        resolved_ids.add(status_key)
+    return sorted(resolved_ids)
+
+
 def _status_ref(status: dict[str, Any] | None) -> dict[str, Any]:
     status = status or {}
     return {
@@ -1782,6 +1831,7 @@ def redmine_close_issue(
     status_id: Any,
     notes: str | None = None,
     expected_current_status_id: Any = None,
+    allowed_from: Any = None,
     template_file: str | None = None,
     write: bool = False,
     preview_digest: str | None = None,
@@ -1791,8 +1841,9 @@ def redmine_close_issue(
 ) -> dict[str, Any]:
     """Preview, then close one existing issue after a human confirmed the preview digest.
 
-    The caller names the closed status explicitly; it must be a Redmine status with
-    `is_closed: true`, it is never guessed. The digest binds the issue ID, its status read at
+    The caller names the closed status explicitly (ID or exact name); it must be a Redmine status
+    with `is_closed: true`, it is never guessed. The current status must be in `allowed_from`
+    (default Resolved, Released), read again at write time. The digest binds the issue ID, its status read at
     preview time, the target status and the closing note, so an issue whose status moved after
     preview is not closed. The PUT body carries only `status_id` and the optional note.
     """
@@ -1808,7 +1859,9 @@ def redmine_close_issue(
         settings, client = _runtime(env_file, timeout)
         selected = validate_environment(environment, settings.environment)
         selected_issue_id = _require_text("issue_id", issue_id)
-        target_status_id = _status_id_value(status_id, "status_id")
+        raw_status = str(status_id if status_id is not None else "").strip()
+        if not raw_status or (raw_status.isdigit() and int(raw_status) <= 0):
+            raise RedmineMcpError("status_id must be a positive status ID or a status name.", code="INVALID_ARGUMENT")
         expected_status_id = (
             None
             if expected_current_status_id in (None, "")
@@ -1826,6 +1879,9 @@ def redmine_close_issue(
             )
 
         statuses = {int(item.get("id") or 0): item for item in client.get_issue_statuses()}
+        target_status_id = _resolve_status(raw_status, statuses, "status_id")
+        allowed_ids = _resolve_allowed_from(allowed_from, statuses)
+        allowed_refs = [_status_ref(statuses[key]) for key in allowed_ids]
         closed_choices = [
             f"{item.get('name')} ({status_key})"
             for status_key, item in sorted(statuses.items())
@@ -1903,6 +1959,14 @@ def redmine_close_issue(
                 f"Issue {selected_issue_id} is already closed as {current_status['name']}; moving it between "
                 "closed statuses is not a close."
             )
+        elif current_id not in allowed_ids:
+            allowed_text = ", ".join(f"{ref['name']} ({ref['id']})" for ref in allowed_refs)
+            raise RedmineMcpError(
+                f"Issue {selected_issue_id} is {current_status['name']} ({current_id}), which is not in "
+                f"allowed_from ({allowed_text}); it is not "
+                "closed.",
+                code="STATUS_NOT_ALLOWED",
+            )
         elif format_validation is not None and not format_validation["valid"]:
             action = "blocked"
             warnings.append("Redmine closing note format validation failed.")
@@ -1918,6 +1982,7 @@ def redmine_close_issue(
             "issue_id": selected_issue_id,
             "current_status": current_status,
             "target_status": target_status,
+            "allowed_from": allowed_ids,
             "notes": selected_notes,
             "write_fields": write_fields,
             "text_format": text_format,
@@ -1938,6 +2003,7 @@ def redmine_close_issue(
                 "issue_url": issue_url,
                 "subject": str(before.get("subject") or ""),
                 "status_change": {"from": current_status, "to": target_status},
+                "allowed_from": allowed_refs,
                 "notes": selected_notes,
                 "write_fields": write_fields,
                 "warnings": warnings,
@@ -1961,6 +2027,7 @@ def redmine_close_issue(
             "issue_id": selected_issue_id,
             "previous_status": current_status,
             "target_status": target_status,
+            "allowed_from": allowed_ids,
             "notes_sha256": _sha256(selected_notes) if selected_notes else None,
         }
         started_audit = write_operation_audit(
