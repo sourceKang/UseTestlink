@@ -75,6 +75,18 @@ class TokenBudgetTests(unittest.TestCase):
                 self.assertIn(quickref, text)
                 self.assertIn(f"## Read {full_doc} When", (ROOT / quickref).read_text(encoding="utf-8"))
 
+    def test_read_tool_responses_stay_under_ceilings(self) -> None:
+        # 2026-12-21 measured on synthetic records shaped like real responses:
+        # list_test_cases 285 cases: ~28,300 tokens in one response (397 chars/case, raw record kept)
+        #   -> compact rows, 200 per page: ~6,560 tokens (130 chars/case).
+        # redmine_get_issue 49 custom fields (31 empty), 7 journals: ~1,206 -> ~838 tokens (#53).
+        samples = build_token_budget_report(ROOT)["response_samples"]
+        listing = samples["list_test_cases_first_page"]
+        self.assertEqual(200, listing["items"])
+        self.assertLessEqual(listing["chars_per_item"], 150)
+        self.assertLessEqual(listing["estimated_tokens"], 7000)
+        self.assertLessEqual(samples["redmine_get_issue"]["estimated_tokens"], 900)
+
     def test_common_instructions_stay_within_budget(self) -> None:
         instructions = build_token_budget_report(ROOT)["always_loaded_instructions"]
         self.assertLessEqual(instructions["AGENTS.md"]["characters"], 2500)

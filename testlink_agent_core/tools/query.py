@@ -40,7 +40,10 @@ QUERY_TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "list_test_cases",
-        "description": "List TestLink test cases under a suite by suite name/path or suite ID.",
+        "description": (
+            "List a suite's test cases one page at a time (follow next_offset). Default rows are "
+            "compact; read content with get_test_case. details=full is large and can fail on big suites."
+        ),
         "inputSchema": {
             **schema(
                 {
@@ -48,7 +51,9 @@ QUERY_TOOLS: list[dict[str, Any]] = [
                     "suite_name": string("Exact suite name or path."),
                     "suite_id": string("Suite ID."),
                     "recursive": {"type": "boolean", "default": True},
-                    "details": {"type": "string", "enum": ["simple", "full"], "default": "full"},
+                    "details": {"type": "string", "enum": ["simple", "full"], "default": "simple"},
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 1000, "default": 200},
+                    "offset": {"type": "integer", "minimum": 0, "default": 0},
                 },
                 ["project"],
             ),

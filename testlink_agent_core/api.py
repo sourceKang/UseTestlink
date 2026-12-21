@@ -267,7 +267,9 @@ def list_test_cases(
     suite_name: str | None = None,
     suite_id: str | None = None,
     recursive: bool = True,
-    details: str = "full",
+    details: str = "simple",
+    limit: int = query_handlers.LIST_TEST_CASES_DEFAULT_LIMIT,
+    offset: int = 0,
     **kwargs: Any,
 ) -> dict[str, Any]:
     return _run_live(
@@ -279,6 +281,8 @@ def list_test_cases(
             suite_id=suite_id,
             recursive=recursive,
             details=details,
+            limit=limit,
+            offset=offset,
         ),
         **kwargs,
     )
