@@ -83,8 +83,12 @@ CI 應由管理者明確提供經審閱的設定，不由下載的 repository �
 
 將 `claude-desktop-config.example.json` 的服務項目合併到 Desktop 的
 `claude_desktop_config.json`。Windows 一般位置是
-`%APPDATA%/Claude/claude_desktop_config.json`；以應用程式設定所開啟的位置為準。
-完成後重新啟動 Desktop，查看服務與工具是否可用。
+`%APPDATA%/Claude/claude_desktop_config.json`；Microsoft Store／MSIX 版在
+`%LOCALAPPDATA%/Claude-Data/<安裝 ID>/claude_desktop_config.json`。以應用程式設定所開啟的位置為準。
+先改完設定（例如 toolset）再完全結束並重新啟動 Desktop，查看服務與工具是否可用。
+確認新設定已生效：MCP server 程序的啟動時間要晚於設定檔的修改時間，例如
+`Get-CimInstance Win32_Process -Filter "Name='redmine-mcp.exe'" | Select-Object ProcessId, CreationDate`。
+Desktop 執行中可能改寫這個檔，重啟後再檢查一次 toolset 值。
 
 Desktop 不會因註冊 MCP 自動讀取 repository 的 `CLAUDE.md`。
 請將下節工作流程加入使用該工具的專案指示。單純連上 MCP 不等於授權寫入。
@@ -168,7 +172,10 @@ testlink-agent doctor --server qa `
 - 主 checkout 只做唯讀查詢、`main` 的更新與啟用設定；不要在這裡切分支開發。
 - 更新別人的 PR 分支時，另開 detached worktree 從 `origin/<分支>` 檢出，不要沿用本機同名分支，以免帶入未推送的 commit。
 - worktree 只含 git 追蹤的檔案；依賴 `.env`、`local/` 的測試在 worktree 會跳過，需要時改在主 checkout 驗證。
-- 合併後用 `git worktree remove <路徑>` 與 `git branch -d <分支>` 清理。
+  公開 repo 檢查例外：worktree 會讀主 checkout 的 `local/public_repo_denylist.txt`。
+- 合併後清理：先用 `git -C <主 checkout> merge --ff-only origin/main` 更新主 checkout，
+  是否已合併一律以 `origin/main` 判斷（`git merge-base --is-ancestor HEAD origin/main`）；
+  再用 `git worktree remove <路徑>`（不加 `--force`，有未提交改動會被拒絕）與 `git branch -d <分支>`。
 
 啟用 `git config core.hooksPath .githooks` 後，在主 checkout 的非 `main` 分支 commit 時，pre-commit 會顯示警告但不擋下。
 

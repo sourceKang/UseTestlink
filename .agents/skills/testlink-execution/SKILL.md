@@ -30,3 +30,7 @@ description: Use for exact TestLink target discovery and previewing or appending
 6. 回 `LINK_BUG_INDETERMINATE` 時不可重試，請使用者先到 TestLink 頁面確認；確認缺少關聯後才用新的 `operation_id` 重新預覽。
 
 此工具不關單、不改 Redmine 狀態、assignee 或版本。細節見 `docs/testlink-mcp-v2.md` 的 Protected Bug Linking。
+
+## 沒有 API 的自訂 TestLink 頁面
+
+只能讀表單頁本身（欄位名稱、選項）。表單的送出或處理端點一律不送任何 HTTP 請求，包括 HEAD、GET 與不帶 cookie 的探測：PHP 收到 HEAD 也會執行整支程式。要自動化先請管理員開放正式 API 或書面同意。
