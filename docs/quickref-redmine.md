@@ -32,8 +32,9 @@ only for the cases listed at the end.
   files / 64 MiB. Flagged text lines are listed by line and rule, without values; the user decides.
 - An existing issue changes only through `redmine_update_subject`, `redmine_update_description`
   (one field per write), or `redmine_close_issue`.
-- Close only when the user authorizes it: closed status ID (`is_closed: true`) read from
-  metadata, preview of issue, current -> target status and note, then the confirmed digest. Never
+- Close only when the user authorizes it: closed status ID or name (`is_closed: true`) read from
+  metadata, current status in `allowed_from` (default Resolved, Released), preview of issue,
+  current -> target status and note, then the confirmed digest. Never
   reopen or change other status, assignee, or fixed version.
 - Every write: preview, explicit confirmation, unchanged digest, readback, audit ID.
 

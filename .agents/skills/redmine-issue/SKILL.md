@@ -16,4 +16,4 @@ description: Use for company Redmine/eITS metadata, template validation, bug pre
 
 只可建立描述或補 evidence comment；例外只有兩個：用 `redmine_update_subject` 改既有 issue 的主旨、用 `redmine_update_description` 改描述（先 preview 給使用者看「目前 → 新」，描述要給完整新內容與 diff，明確確認後帶 digest 寫入，一次只送該欄位）。RD 已在處理的單，優先用留言補充而非改描述。
 
-關單：只有使用者明確授權時才用 `redmine_close_issue`（`close` toolset）。先用 `redmine_get_project_metadata` 讀出 `is_closed: true` 的狀態 ID，不可猜；preview 給使用者看 issue、主旨、目前狀態 → 目標關閉狀態、關單留言，使用者明確確認後才帶 digest 寫入。agent 不可自行判斷要關單；重開、改其他狀態、assignee、fixed version 或其他欄位仍不可做。正式 Redmine MCP 不可用瀏覽器替代。
+關單：只有使用者明確授權時才用 `redmine_close_issue`（`close` toolset）。先用 `redmine_get_project_metadata` 讀出 `is_closed: true` 的狀態（ID 或名稱），不可猜；目前狀態須在 `allowed_from`（預設 Resolved、Released），否則 `STATUS_NOT_ALLOWED`；preview 給使用者看 issue、主旨、目前狀態 → 目標關閉狀態、關單留言，使用者明確確認後才帶 digest 寫入。agent 不可自行判斷要關單；重開、改其他狀態、assignee、fixed version 或其他欄位仍不可做。正式 Redmine MCP 不可用瀏覽器替代。
