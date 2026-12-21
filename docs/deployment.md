@@ -21,13 +21,23 @@ GitHub, committed to the repository, or embedded in a package.
    python -m unittest discover -s tests
    ```
 
-4. Build a wheel and install it into a clean temporary virtual environment.
-5. Verify that the installed distribution exposes:
+4. Build a wheel, install it into a clean temporary virtual environment, and verify it from
+   outside the checkout (a check run inside the checkout imports the source, not the wheel):
+
+   ```powershell
+   python scripts/verify_release_wheel.py
+   ```
+
+5. The script checks that the installed distribution, loaded from the venv, exposes:
 
    - `testlink-mcp`
    - `redmine-mcp`
    - `qa-integration-agent-mcp`
    - legacy compatibility entrypoints only where documented
+
+   and that every server reports `PACKAGE_VERSION`. It is offline and reads no credential file.
+   `tests/test_release_docs.py` fails until the README and this file install the new tag, the
+   rollback names an older one, and a `From v<version>,` upgrade note exists.
 
 6. Confirm that `.env`, `local/`, reports, API keys, devKeys, and downloaded exports
    are not staged.
@@ -164,8 +174,10 @@ After a newer reviewed tag is published:
 pipx install --force "git+https://github.com/sourceKang/UseTestlink.git@v1.9.12"
 ```
 
-Run `testlink-agent install-skills` to refresh the installed skills, restart Codex and
-Claude Code, and repeat source, entrypoint, and read-only smoke verification. Avoid
+Run `testlink-agent install-skills` to refresh the installed skills. Change any toolset setting
+(for example adding `close`) before restarting, then restart Codex and Claude Code, and repeat
+source, entrypoint, and read-only smoke verification. A running server keeps the old code and
+settings: its process must have started after both the upgrade and the last config change. Avoid
 installing directly from a moving `main` branch for formal use because it is not a
 reproducible release identity.
 
