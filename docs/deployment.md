@@ -40,14 +40,14 @@ Do not publish a release tag from an unreviewed or partially merged branch.
 Install once per Windows user, not once per consuming project:
 
 ```powershell
-pipx install "git+https://github.com/sourceKang/UseTestlink.git@v1.9.11"
+pipx install "git+https://github.com/sourceKang/UseTestlink.git@v1.9.12"
 ```
 
 If an editable or obsolete installation already exists, replace it explicitly:
 
 ```powershell
 pipx uninstall testlink-agent
-pipx install "git+https://github.com/sourceKang/UseTestlink.git@v1.9.11"
+pipx install "git+https://github.com/sourceKang/UseTestlink.git@v1.9.12"
 ```
 
 Run `pipx ensurepath` once if the pipx binary directory is not already on `PATH`, then
@@ -148,10 +148,20 @@ returning unfiltered issues. Bug-create readback accepts a project without custo
 (Priority) when the expected Priority was blank, so it no longer reports a false
 `VERIFICATION_FAILED`; a non-blank expected Priority must still match.
 
+From v1.9.12, `redmine-mcp` adds `redmine_close_issue` in a new `close` toolset (also in `all`; no
+preset includes it, so enable it with for example `REDMINE_MCP_TOOLSET=manual-qa,close`). It closes
+one issue only after the user confirmed the preview: `status_id` is an explicit closed status ID or
+exact name, and the current status must be in `allowed_from` (default Resolved, Released).
+`redmine_get_issue` leaves out empty values: empty custom fields are listed only by ID in
+`empty_custom_field_ids`, and a missing key means null; every journal is still returned.
+`list_test_cases` now defaults to `details: "simple"`, returns compact rows without the raw
+TestLink record, and pages with `limit` (default 200) and `offset`; follow `next_offset` to read a
+whole suite. Pass `details: "full"` for the previous raw rows.
+
 After a newer reviewed tag is published:
 
 ```powershell
-pipx install --force "git+https://github.com/sourceKang/UseTestlink.git@v1.9.11"
+pipx install --force "git+https://github.com/sourceKang/UseTestlink.git@v1.9.12"
 ```
 
 Run `testlink-agent install-skills` to refresh the installed skills, restart Codex and
@@ -164,7 +174,7 @@ reproducible release identity.
 Reinstall the previously approved tag:
 
 ```powershell
-pipx install --force "git+https://github.com/sourceKang/UseTestlink.git@v1.9.10"
+pipx install --force "git+https://github.com/sourceKang/UseTestlink.git@v1.9.11"
 ```
 
 Restart Codex and verify the installed version. Rollback changes only the local MCP
