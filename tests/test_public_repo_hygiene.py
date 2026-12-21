@@ -9,11 +9,13 @@ main checkout that owns the worktree.
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -40,6 +42,16 @@ def tracked_text_files() -> list[Path]:
     return files
 
 
+def isolated_git_env() -> dict[str, str]:
+    """Environment for git on a throwaway repository.
+
+    A git hook (the pre-commit hook runs this suite) exports GIT_DIR, GIT_INDEX_FILE and similar
+    variables; passed on, `git init` would reinitialise the real repository instead of the
+    temporary one.
+    """
+    return {key: value for key, value in os.environ.items() if not key.upper().startswith("GIT_")}
+
+
 def local_denylist_path(root: Path = ROOT) -> Path | None:
     """Return the denylist of this checkout, or of the main checkout when root is a worktree."""
     own = root / DENYLIST_NAME
@@ -51,6 +63,7 @@ def local_denylist_path(root: Path = ROOT) -> Path | None:
             cwd=root,
             capture_output=True,
             check=True,
+            env=isolated_git_env(),
         ).stdout.decode("utf-8").strip()
     except (OSError, subprocess.CalledProcessError):
         return None
@@ -95,7 +108,12 @@ class PublicRepoHygieneTests(unittest.TestCase):
 
 class LocalDenylistPathTests(unittest.TestCase):
     def _git(self, cwd: Path, *args: str) -> None:
-        subprocess.run(["git", *args], cwd=cwd, capture_output=True, check=True)
+        subprocess.run(["git", *args], cwd=cwd, capture_output=True, check=True, env=isolated_git_env())
+
+    def test_isolated_git_env_drops_hook_variables(self) -> None:
+        hook_env = {"GIT_DIR": "x", "GIT_INDEX_FILE": "x", "GIT_WORK_TREE": "x", "PATH": "keep"}
+        with mock.patch.dict(os.environ, hook_env, clear=True):
+            self.assertEqual({"PATH": "keep"}, isolated_git_env())
 
     def test_worktree_reads_the_main_checkout_denylist(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
