@@ -75,6 +75,28 @@ def list_test_suites(
     }
 
 
+LIST_TEST_CASES_DEFAULT_LIMIT = 200
+LIST_TEST_CASES_MAX_LIMIT = 1000
+
+
+def _compact_case_row(case: dict[str, Any]) -> dict[str, Any]:
+    """One line per case for the default listing; read a case's content with get_test_case."""
+    row = case_row(case)
+    compact = {key: row.get(key) for key in ("external_id", "testcase_id", "name", "version")}
+    return {key: value for key, value in compact.items() if value not in (None, "")}
+
+
+def _page_bound(name: str, value: Any, *, minimum: int, maximum: int | None = None) -> int:
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        raise TestLinkError(f"{name} must be an integer.") from None
+    if isinstance(value, bool) or number < minimum or (maximum is not None and number > maximum):
+        upper = f" and at most {maximum}" if maximum is not None else ""
+        raise TestLinkError(f"{name} must be at least {minimum}{upper}.")
+    return number
+
+
 def list_test_cases(
     client_obj: TestLinkClient,
     resolver: NameResolver,
@@ -83,8 +105,20 @@ def list_test_cases(
     suite_name: str | None = None,
     suite_id: str | None = None,
     recursive: bool = True,
-    details: str = "full",
+    details: str = "simple",
+    limit: int = LIST_TEST_CASES_DEFAULT_LIMIT,
+    offset: int = 0,
 ) -> dict[str, Any]:
+    """List a suite's cases one page at a time.
+
+    `simple` (default) returns compact rows: external ID, internal ID, name, and version when
+    TestLink returns one. `full` asks TestLink for every case's content and keeps the raw record;
+    it is much larger and TestLink can fail with HTTP 500 on large suites.
+    """
+    if details not in ("simple", "full"):
+        raise TestLinkError("details must be simple or full.")
+    page_limit = _page_bound("limit", limit, minimum=1, maximum=LIST_TEST_CASES_MAX_LIMIT)
+    page_offset = _page_bound("offset", offset, minimum=0)
     resolved_project = resolver.resolve_project(project)
     resolved_suite: dict[str, Any] | None = None
     resolved_suite_id = suite_id
@@ -94,13 +128,21 @@ def list_test_cases(
     if not resolved_suite_id:
         raise TestLinkError("suite_id or suite_name is required.")
     raw_cases = client_obj.get_suite_cases(str(resolved_suite_id), deep=recursive, details=details)
-    rows = [case_row(case) for case in flatten_plan_cases(raw_cases) or raw_cases]
+    cases = flatten_plan_cases(raw_cases) or raw_cases
+    total = len(cases)
+    page = cases[page_offset : page_offset + page_limit]
+    rows = [case_row(case) if details == "full" else _compact_case_row(case) for case in page]
+    next_offset = page_offset + len(rows)
     return {
         "project": project_row(resolved_project),
         "suite": suite_row(resolved_suite) if resolved_suite else {"id": resolved_suite_id},
         "recursive": recursive,
         "details": details,
+        "total_count": total,
+        "offset": page_offset,
+        "limit": page_limit,
         "case_count": len(rows),
+        "next_offset": next_offset if next_offset < total else None,
         "test_cases": rows,
     }
 

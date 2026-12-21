@@ -56,6 +56,19 @@ full `docs/workflow.md` / `docs/redmine-fields.md` to `docs/quickref-workflow.md
 `tests/test_token_budget.py` keeps ceilings for these as well. A safety rule added to a full
 document that applies to every task must also go into its quickref.
 
+## Read-Tool Response Samples
+
+`response_samples` in the report sizes representative read responses offline, from synthetic
+records shaped like measured TestLink and Redmine responses (no network access):
+
+| Response | Before | After |
+|---|---:|---:|
+| `list_test_cases`, 285-case suite | ~28,300 (one response, 397 chars/case) | ~6,560 per 200-case page (130 chars/case) |
+| `redmine_get_issue`, 49 custom fields, 7 journals | ~1,206 | ~838 |
+
+`tests/test_token_budget.py` keeps ceilings for both, so a change that grows a read response fails
+the budget test.
+
 ## Runtime Controls
 
 - Default Codex registration exposes only QA import tools.

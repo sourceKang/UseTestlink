@@ -135,6 +135,16 @@ The `lookup` toolset is the read side of `execution` (target resolution, project
 lists, testcase reads, and latest results) without the legacy duplicates and catalog tools that
 `discovery` also carries.
 
+## Listing Suite Testcases
+
+`list_test_cases` returns one page of a suite's testcases: `limit` (default 200, max 1000) and
+`offset` (default 0), with `total_count` and `next_offset` (null on the last page). The default
+`details: "simple"` returns compact rows (`external_id`, `testcase_id`, `name`, and `version` when
+TestLink sends one); read a testcase's content with `get_test_case`. `details: "full"` keeps each
+raw TestLink record with its content; it is far larger, and TestLink has answered it with HTTP 500
+on a suite of a few hundred testcases. Through 1.9.11 the default was `full` with the raw record on
+every row and no paging.
+
 ## Protected Build Creation
 
 `testlink_create_build` creates one build in an exact project and plan. It is in the
