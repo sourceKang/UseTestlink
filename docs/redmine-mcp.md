@@ -223,8 +223,8 @@ confirmed it. It is in its own `close` toolset (also in `all`), which no usage p
 - `allowed_from` (optional list of status IDs or names, default `Resolved`, `Released`; default
   names this Redmine lacks are skipped) lists the statuses the issue may be in now; any other
   open status fails with `STATUS_NOT_ALLOWED`, in preview and again at write time. The resolved
-  IDs are part of the digest and appear in the preview and audit. For NetAtlas EMS the flow is
-  New(1) -> Resolved(3) -> Released(7) -> Closed(5).
+  IDs are part of the digest and appear in the preview and audit. A typical flow is
+  New -> Resolved -> Released -> Closed; status IDs differ per Redmine, so read them from metadata.
 - Optional `expected_current_status_id` fails with `STATUS_CHANGED` when the status differs.
 - Write (`write: true` + `preview_digest`): re-reads the issue; if its status left `allowed_from`
   the write fails with `STATUS_NOT_ALLOWED`, otherwise a status that moved after preview fails with
