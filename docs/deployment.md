@@ -50,14 +50,14 @@ Do not publish a release tag from an unreviewed or partially merged branch.
 Install once per Windows user, not once per consuming project:
 
 ```powershell
-pipx install "git+https://github.com/sourceKang/UseTestlink.git@v1.9.12"
+pipx install "git+https://github.com/sourceKang/UseTestlink.git@v1.9.13"
 ```
 
 If an editable or obsolete installation already exists, replace it explicitly:
 
 ```powershell
 pipx uninstall testlink-agent
-pipx install "git+https://github.com/sourceKang/UseTestlink.git@v1.9.12"
+pipx install "git+https://github.com/sourceKang/UseTestlink.git@v1.9.13"
 ```
 
 Run `pipx ensurepath` once if the pipx binary directory is not already on `PATH`, then
@@ -168,10 +168,15 @@ exact name, and the current status must be in `allowed_from` (default Resolved, 
 TestLink record, and pages with `limit` (default 200) and `offset`; follow `next_offset` to read a
 whole suite. Pass `details: "full"` for the previous raw rows.
 
+From v1.9.13, no tool changes. The installed `testlink-execution` skill forbids any HTTP request
+(HEAD included) to the submit endpoints of custom TestLink pages that have no API; run
+`testlink-agent install-skills` to get it. Releases are verified with
+`scripts/verify_release_wheel.py`.
+
 After a newer reviewed tag is published:
 
 ```powershell
-pipx install --force "git+https://github.com/sourceKang/UseTestlink.git@v1.9.12"
+pipx install --force "git+https://github.com/sourceKang/UseTestlink.git@v1.9.13"
 ```
 
 Run `testlink-agent install-skills` to refresh the installed skills. Change any toolset setting
@@ -186,7 +191,7 @@ reproducible release identity.
 Reinstall the previously approved tag:
 
 ```powershell
-pipx install --force "git+https://github.com/sourceKang/UseTestlink.git@v1.9.11"
+pipx install --force "git+https://github.com/sourceKang/UseTestlink.git@v1.9.12"
 ```
 
 Restart Codex and verify the installed version. Rollback changes only the local MCP
