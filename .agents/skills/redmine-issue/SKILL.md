@@ -1,6 +1,6 @@
 ---
 name: redmine-issue
-description: Use for company Redmine/eITS metadata, template validation, bug preview/create, dedupe, or evidence comments.
+description: Use for company Redmine/eITS issues - look up or search issues, read project metadata, validate templates, preview or create a bug with dedupe, add evidence comments, update an issue's subject or description, or close an issue when the user asks to.
 ---
 
 # Redmine Issue

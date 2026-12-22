@@ -51,13 +51,14 @@ full `docs/workflow.md` / `docs/redmine-fields.md` to `docs/quickref-workflow.md
 
 On 2026-12-22 the bug-link steps moved to `testlink-execution/references/link-bug.md`, read only
 before calling `testlink_link_bug`; the rules that must never be missed stay in the main skill.
+Longer `redmine-issue` and `testlink-execution` descriptions, naming every write action, are included.
 
 | Task | Before | 2026-12-18 | 2026-12-22 |
 |---|---:|---:|---:|
 | `qa-report-import` | ~6,567 | ~1,321 | ~1,274 |
-| `testlink-execution` | ~6,544 | ~1,308 | ~1,161 |
-| `testlink-execution` with bug linking | ~6,544 | ~1,308 | ~1,415 |
-| `redmine-issue` | ~3,632 | ~1,052 | ~1,089 |
+| `testlink-execution` | ~6,544 | ~1,308 | ~1,195 |
+| `testlink-execution` with bug linking | ~6,544 | ~1,308 | ~1,449 |
+| `redmine-issue` | ~3,632 | ~1,052 | ~1,124 |
 
 `tests/test_token_budget.py` keeps ceilings for these as well. A safety rule added to a full
 document that applies to every task must also go into its quickref.

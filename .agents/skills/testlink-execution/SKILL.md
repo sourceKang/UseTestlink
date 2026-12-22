@@ -1,6 +1,6 @@
 ---
 name: testlink-execution
-description: Use for exact TestLink target discovery and previewing or appending protected execution results.
+description: Use for exact TestLink target discovery, checking latest results, creating a build, previewing or appending protected execution results, or linking a Redmine bug to a testcase. Not for editing testcases or importing a whole report.
 ---
 
 # TestLink Execution
