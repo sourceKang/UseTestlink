@@ -4,8 +4,32 @@ import re
 import unittest
 from pathlib import Path
 
+from redmine_mcp.tools import tools_for_toolset as redmine_tools
+from testlink_mcp.tools import tools_for_toolset as testlink_tools
+
 SKILLS = Path(__file__).resolve().parents[1] / ".agents" / "skills"
 ROUTER = "testlink-agent"
+
+# The description is all an agent sees before it picks a skill, so every write tool of the skill's
+# toolsets needs a phrase there. A new write tool fails the test until its phrase is added.
+WRITE_TOOL_PHRASES = {
+    "redmine-issue": {
+        "redmine_create_bug": "create a bug",
+        "redmine_add_comment": "evidence comments",
+        "redmine_update_subject": "update an issue's subject",
+        "redmine_update_description": "subject or description",
+        "redmine_close_issue": "close an issue when the user asks to",
+    },
+    "testlink-execution": {
+        "testlink_report_execution": "appending protected execution results",
+        "testlink_create_build": "creating a build",
+        "testlink_link_bug": "linking a Redmine bug",
+    },
+}
+SKILL_TOOLS = {
+    "redmine-issue": lambda: redmine_tools("issue") + redmine_tools("close"),
+    "testlink-execution": lambda: testlink_tools("execution"),
+}
 
 
 def skill_dirs():
@@ -24,6 +48,17 @@ class SkillsLayoutTests(unittest.TestCase):
                 self.assertIsNotNone(name, "frontmatter has no name")
                 self.assertEqual(skill.name, name.group(1))
                 self.assertRegex(text, r"(?m)^description:\s*\S", "frontmatter has no description")
+
+    def test_descriptions_cover_every_write_tool(self):
+        for skill, phrases in WRITE_TOOL_PHRASES.items():
+            text = (SKILLS / skill / "SKILL.md").read_text(encoding="utf-8")
+            description = re.search(r"(?m)^description:\s*(.+)$", text).group(1)
+            writes = {tool["name"] for tool in SKILL_TOOLS[skill]() if not tool["annotations"]["readOnlyHint"]}
+            with self.subTest(skill=skill):
+                self.assertEqual(writes, set(phrases))
+            for tool, phrase in phrases.items():
+                with self.subTest(skill=skill, tool=tool):
+                    self.assertIn(phrase, description)
 
     def test_each_skill_has_codex_agent_config(self):
         for skill in skill_dirs():
