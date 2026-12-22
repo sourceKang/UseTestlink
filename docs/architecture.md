@@ -70,7 +70,7 @@ testlink-agent / testlink-mcp
 | Test case 與 execution result | TestLink | Execution notes 可以包含 Redmine 追溯資訊。 |
 | Bug、RM#、eITS#、assignment、status、fixed version | Corporate Redmine/eITS | 正式缺陷必須使用公司系統。 |
 | Automation report 匯入決策 | `testlink-agent` preview + 使用者確認 | 寫入操作必須 opt-in。 |
-| 操作證據 | `local/audit/*.json` | 本機 audit 檔案由 git ignore。 |
+| 操作證據 | 三個正式 MCP：`<data dir>/{qa_audit,testlink_audit,redmine_audit}`（`TESTLINK_AGENT_DATA_DIR`，Windows 預設 `%LOCALAPPDATA%\testlink-agent`，其他系統 `~/.testlink-agent`），可用 `audit_dir` 指定 | 舊 CLI／`testlink-agent-mcp` 仍預設 `local/audit/`（由 git ignore）。 |
 
 ## 部署邊界
 
