@@ -5,6 +5,7 @@ import math
 from pathlib import Path
 from typing import Any
 
+from qa_mcp_contracts.instructions import QA_INSTRUCTIONS, REDMINE_INSTRUCTIONS, TESTLINK_INSTRUCTIONS
 from qa_integration_agent.tools import tools_for_toolset as qa_tools
 from redmine_mcp.api import _safe_issue_detail
 from testlink_agent_core.handlers.query import list_test_cases
@@ -168,6 +169,11 @@ def build_token_budget_report(repository_root: str | Path) -> dict[str, Any]:
                 "reduction_percent_vs_all": round((1 - characters / all_schema_chars) * 100, 1),
             }
             for name, characters in scenarios.items()
+        },
+        "server_instructions": {
+            "testlink-mcp": _metric(len(TESTLINK_INSTRUCTIONS)),
+            "redmine-mcp": _metric(len(REDMINE_INSTRUCTIONS)),
+            "qa-integration-agent": _metric(len(QA_INSTRUCTIONS)),
         },
         "task_instruction_reads": {
             name: {**_metric(sum(_read_chars(root, path) for path in paths)), "files": list(paths)}
