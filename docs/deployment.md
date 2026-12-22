@@ -50,14 +50,14 @@ Do not publish a release tag from an unreviewed or partially merged branch.
 Install once per Windows user, not once per consuming project:
 
 ```powershell
-pipx install "git+https://github.com/sourceKang/UseTestlink.git@v1.9.13"
+pipx install "git+https://github.com/sourceKang/UseTestlink.git@v1.9.14"
 ```
 
 If an editable or obsolete installation already exists, replace it explicitly:
 
 ```powershell
 pipx uninstall testlink-agent
-pipx install "git+https://github.com/sourceKang/UseTestlink.git@v1.9.13"
+pipx install "git+https://github.com/sourceKang/UseTestlink.git@v1.9.14"
 ```
 
 Run `pipx ensurepath` once if the pipx binary directory is not already on `PATH`, then
@@ -173,10 +173,17 @@ From v1.9.13, no tool changes. The installed `testlink-execution` skill forbids 
 `testlink-agent install-skills` to get it. Releases are verified with
 `scripts/verify_release_wheel.py`.
 
+From v1.9.14, no tool or schema changes. `testlink-mcp`, `redmine-mcp`, and `qa-integration-agent`
+return a short `instructions` text from `initialize` that names the skill to load before the first
+preview or write; it is guidance only and server checks are unchanged. The installed skills change:
+the `redmine-issue` and `testlink-execution` descriptions name every write action, bug linking moved
+to `testlink-execution/references/link-bug.md`, and docs cited by other installed docs are now copied
+too. Run `testlink-agent install-skills` to get them.
+
 After a newer reviewed tag is published:
 
 ```powershell
-pipx install --force "git+https://github.com/sourceKang/UseTestlink.git@v1.9.13"
+pipx install --force "git+https://github.com/sourceKang/UseTestlink.git@v1.9.14"
 ```
 
 Run `testlink-agent install-skills` to refresh the installed skills. Change any toolset setting
@@ -191,7 +198,7 @@ reproducible release identity.
 Reinstall the previously approved tag:
 
 ```powershell
-pipx install --force "git+https://github.com/sourceKang/UseTestlink.git@v1.9.12"
+pipx install --force "git+https://github.com/sourceKang/UseTestlink.git@v1.9.13"
 ```
 
 Restart Codex and verify the installed version. Rollback changes only the local MCP
