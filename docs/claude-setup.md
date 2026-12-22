@@ -5,13 +5,16 @@
 
 ## 版本與驗證範圍
 
-`doctor` 與 `qa_read_preview_artifact` 從 v1.8.0 tag 開始提供，v1.7.0 以前的 tag 沒有這兩項功能。
-共用環境依 `deployment.md` 安裝 v1.8.0 以上的 tag。不要將其他專案指向開發 checkout。
-交接報告已提供 commit `a6e7c01` 在 Linux／Python 3.11、Claude Code 2.1.274
-非互動模式的實際 MCP 接入證據（合成 artifact 分頁、中文及拒絕情境）。
-同次測試發現內層 JSON 遮蔽缺陷，本批修正另以離線回歸驗證；
-不可將舊 commit 的應用程式實測視為修正版已重測。
-Windows Claude Code、Claude Desktop、真實 preview 產生及外部寫入仍未實測。
+`doctor` 與 `qa_read_preview_artifact` 需要 v1.8.0 以上；共用環境依 `deployment.md` 安裝最新的已審查 tag。
+不要將其他專案指向開發 checkout。
+
+| 環境 | 已驗證 | 未驗證 |
+|---|---|---|
+| Windows 11、Claude Code 2.1.354（Desktop 的 Code 分頁） | 2026-12-22：pipx 安裝的 v1.9.13，三個服務已啟動、工具已載入，`doctor` 對三個服務皆無 error | 這次檢查不含報表匯入與外部寫入 |
+| Linux、Claude Code 2.1.274（非互動模式） | v1.8.0 之前的 commit：MCP 接入、合成 artifact 分頁、中文及拒絕情境（紀錄見 `usability-plan.md`） | 目前版本 |
+| Claude Desktop 的聊天分頁 | 無紀錄 | 全部 |
+
+每個版本的程式變更另以離線測試驗證；不可將舊版本的應用程式實測視為新版本已重測。
 
 ## 1. 準備本機設定
 

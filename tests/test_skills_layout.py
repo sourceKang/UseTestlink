@@ -38,6 +38,26 @@ class SkillsLayoutTests(unittest.TestCase):
             with self.subTest(skill=skill.name):
                 self.assertTrue(f"`{skill.name}`" in router, f"router {ROUTER}/SKILL.md does not list `{skill.name}`")
 
+    def test_references_exist_are_cited_and_do_not_cite_docs(self):
+        # install-skills rewrites docs/ paths only in SKILL.md, so a reference citing docs/ would dangle.
+        for skill in skill_dirs():
+            text = (skill / "SKILL.md").read_text(encoding="utf-8")
+            cited = set(re.findall(r"references/([\w.-]+\.md)", text))
+            present = {path.name for path in (skill / "references").glob("*.md")}
+            with self.subTest(skill=skill.name):
+                self.assertEqual(present, cited)
+                for name in present:
+                    reference = (skill / "references" / name).read_text(encoding="utf-8")
+                    self.assertNotRegex(reference, r"docs/[\w.-]+\.md")
+
+    def test_link_bug_floor_rules_stay_in_the_main_skill(self):
+        # An agent that skips the reference must still see these rules.
+        text = (SKILLS / "testlink-execution" / "SKILL.md").read_text(encoding="utf-8")
+        for rule in ("`references/link-bug.md`", "一定會新增一筆 execution", "明確確認後只寫入一次",
+                     "不可宣稱關聯成功", "`LINK_BUG_INDETERMINATE` 時不可重試", "不要讀取或修改 env 檔"):
+            with self.subTest(rule=rule):
+                self.assertIn(rule, text)
+
 
 if __name__ == "__main__":
     unittest.main()

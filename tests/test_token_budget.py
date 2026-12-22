@@ -50,10 +50,13 @@ class TokenBudgetTests(unittest.TestCase):
     def test_task_instruction_reads_stay_under_ceilings(self) -> None:
         # 2026-12-18: skills read docs/quickref-*.md instead of the full workflow.md / redmine-fields.md
         # (import and execution ~6,550 -> ~1,320 tokens; redmine ~3,630 -> ~1,050).
+        # 2026-12-22: bug-link steps moved to references/link-bug.md, so plain execution reads dropped
+        # ~1,344 -> ~1,161; import dropped rules already in the quickref (~1,321 -> ~1,274).
         # Ceilings sit a few percent above those measurements; raising one needs a stated reason.
         ceilings = {
-            "qa_report_import": 1400,
-            "testlink_execution": 1400,
+            "qa_report_import": 1340,
+            "testlink_execution": 1220,
+            "testlink_link_bug": 1500,
             "testlink_testcase_maintenance": 400,
             "redmine_issue": 1150,
         }
