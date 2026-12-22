@@ -70,6 +70,7 @@ class StdioIntegrationTests(unittest.TestCase):
                     self.assertEqual([1, 2, 3, 4, 5] if name == "qa-integration-agent" else [1, 2, 3],
                                      [r["id"] for r in responses])
                     self.assertEqual(name, responses[0]["result"]["serverInfo"]["name"])
+                    self.assertIn("load the matching skill", responses[0]["result"]["instructions"])
                     self.assertIn(expected_tool, {t["name"] for t in responses[1]["result"]["tools"]})
                     self.assertEqual({}, responses[2]["result"])
                     if name == "qa-integration-agent":

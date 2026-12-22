@@ -4,6 +4,8 @@ import json
 import sys
 from typing import Any
 
+from qa_mcp_contracts.instructions import REDMINE_INSTRUCTIONS
+
 from . import __version__
 from .api import call_tool
 from .client import RedmineClient
@@ -36,6 +38,7 @@ def handle_request(message: dict[str, Any]) -> dict[str, Any] | None:
                 "protocolVersion": redact_secrets(params.get("protocolVersion", "2024-11-05")),
                 "capabilities": {"tools": {}},
                 "serverInfo": {"name": "redmine-mcp", "version": __version__},
+                "instructions": REDMINE_INSTRUCTIONS,
             },
         )
     if method == "ping":

@@ -85,6 +85,9 @@ the budget test.
 - `qa_preview_report_artifact` persists the complete redacted plan/review artifact and returns a bounded
   summary. `qa_execute_preview_artifact` / `qa_resume_preview_artifact` send artifact
   reference plus digest instead of the full plan; v1 preview/execute/resume tools remain in `legacy`/`all` only.
+- Each formal server returns a short `instructions` text from `initialize` (about 85 to 110 tokens each; ceiling 150)
+  that names the skill to load before the first preview or write. It is guidance only; the server
+  still enforces preview, digest, and environment checks.
 - Operation lookup is compact by default; full audit details require explicit opt-in.
 
 ## Safety Budget

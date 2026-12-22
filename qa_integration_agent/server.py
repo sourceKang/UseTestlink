@@ -4,6 +4,7 @@ import json
 import sys
 from typing import Any
 
+from qa_mcp_contracts.instructions import QA_INSTRUCTIONS
 from testlink_agent_core.errors import redact_secrets
 
 from . import __version__
@@ -36,6 +37,7 @@ def handle_request(message: dict[str, Any]) -> dict[str, Any] | None:
                 "protocolVersion": redact_secrets(params.get("protocolVersion", "2024-11-05")),
                 "capabilities": {"tools": {}},
                 "serverInfo": {"name": "qa-integration-agent", "version": __version__},
+                "instructions": QA_INSTRUCTIONS,
             },
         )
     if method == "ping":

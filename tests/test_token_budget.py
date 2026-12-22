@@ -90,6 +90,12 @@ class TokenBudgetTests(unittest.TestCase):
         self.assertLessEqual(listing["estimated_tokens"], 7000)
         self.assertLessEqual(samples["redmine_get_issue"]["estimated_tokens"], 900)
 
+    def test_server_instructions_stay_short(self) -> None:
+        # Loaded in every session that registers the server, so keep each one to a few sentences.
+        for server, metric in build_token_budget_report(ROOT)["server_instructions"].items():
+            with self.subTest(server=server):
+                self.assertLessEqual(metric["estimated_tokens"], 150)
+
     def test_common_instructions_stay_within_budget(self) -> None:
         instructions = build_token_budget_report(ROOT)["always_loaded_instructions"]
         self.assertLessEqual(instructions["AGENTS.md"]["characters"], 2500)
