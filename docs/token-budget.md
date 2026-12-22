@@ -21,23 +21,25 @@ python scripts/token_budget_report.py
 Direct task profiles were below 2,200 estimated schema tokens at 1.6.0: TestLink execution ~1,739,
 testcase maintenance ~2,174, and Redmine issue work ~2,128. Measured 2026-10-16 after shortening
 repeated parameter descriptions (no parameter or validation changes) and adding
-`testlink_get_latest_results`:
+`testlink_get_latest_results`, and again on 2026-12-22 (current):
 
-| Profile | Before | After |
-|---|---:|---:|
-| TestLink `execution` / `manual-qa` | ~2,623 | ~2,555 |
-| TestLink `batch-import` | ~4,091 | ~3,937 |
-| TestLink `bug-tracking` (now `lookup`) | ~2,809 | ~1,459 |
-| TestLink `maintenance` | ~2,174 | ~2,008 |
-| Redmine `issue` / `manual-qa` | ~2,950 | ~2,477 |
-| Redmine `discovery` | — | ~1,217 |
+| Profile | Before | 2026-10-16 | 2026-12-22 |
+|---|---:|---:|---:|
+| QA `import` | ~1,116 | — | ~1,541 |
+| TestLink `execution` / `manual-qa` | ~2,623 | ~2,555 | ~2,615 |
+| TestLink `batch-import` | ~4,091 | ~3,937 | ~4,203 |
+| TestLink `bug-tracking` (now `lookup`) | ~2,809 | ~1,459 | ~1,516 |
+| TestLink `maintenance` | ~2,174 | ~2,008 | ~2,271 |
+| Redmine `issue` / `manual-qa` | ~2,950 | ~2,477 | ~3,305 |
+| Redmine `discovery` | — | ~1,217 | ~1,217 |
 
 Adding `testlink_mark_automated` on 2026-10-28 raised TestLink `maintenance` to ~2,214 and
 `batch-import` to ~4,146 tokens (its schema has a one-line description and omits `env_file`,
 `timeout` and list bounds, which the server enforces); their ceilings moved to 2,280 and 4,250.
 
-`tests/test_token_budget.py` keeps a regression ceiling a few percent above each value. The budget test requires every task profile to stay at
-least 70% smaller than the all-server surface.
+`tests/test_token_budget.py` keeps a regression ceiling a few percent above each value. The budget
+test requires the four task profiles (QA import, TestLink execution, TestLink maintenance, Redmine
+issue) to stay at least 70% smaller than the all-server surface.
 
 ## Task Instruction Reads
 
@@ -47,11 +49,15 @@ skill plus the documents it names first. The report lists this as `task_instruct
 full `docs/workflow.md` / `docs/redmine-fields.md` to `docs/quickref-workflow.md` /
 `docs/quickref-redmine.md`; each quickref ends with the cases that still need the full document.
 
-| Task | Before | After |
-|---|---:|---:|
-| `qa-report-import` | ~6,567 | ~1,321 |
-| `testlink-execution` | ~6,544 | ~1,308 |
-| `redmine-issue` | ~3,632 | ~1,052 |
+On 2026-12-22 the bug-link steps moved to `testlink-execution/references/link-bug.md`, read only
+before calling `testlink_link_bug`; the rules that must never be missed stay in the main skill.
+
+| Task | Before | 2026-12-18 | 2026-12-22 |
+|---|---:|---:|---:|
+| `qa-report-import` | ~6,567 | ~1,321 | ~1,274 |
+| `testlink-execution` | ~6,544 | ~1,308 | ~1,161 |
+| `testlink-execution` with bug linking | ~6,544 | ~1,308 | ~1,415 |
+| `redmine-issue` | ~3,632 | ~1,052 | ~1,089 |
 
 `tests/test_token_budget.py` keeps ceilings for these as well. A safety rule added to a full
 document that applies to every task must also go into its quickref.
@@ -90,7 +96,6 @@ not optional prompt text.
 ## Preview Reader
 
 The digest-verified `qa_read_preview_artifact` tool adds paginated access to exact
-plan items, warnings, and ignored entries. The current QA import surface is about
-1,321 estimated tokens (5,283 characters), 88.4% below the current all-server
-surface. Pagination limits row counts, not individual payload length; callers can
-use limit 1 for large entries. No payload is silently truncated.
+plan items, warnings, and ignored entries. The QA import surface (2026-12-22) is about
+1,541 estimated tokens (6,162 characters), 88.9% below the all-server surface. Pagination
+limits row counts, not individual payload length; callers can use limit 1 for large entries. No payload is silently truncated.

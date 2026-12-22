@@ -30,6 +30,12 @@ def _metric(characters: int) -> dict[str, int]:
 TASK_READS: dict[str, tuple[str, ...]] = {
     "qa_report_import": (".agents/skills/qa-report-import/SKILL.md", "docs/quickref-workflow.md"),
     "testlink_execution": (".agents/skills/testlink-execution/SKILL.md", "docs/quickref-workflow.md"),
+    # Linking a bug adds one reference on top of the plain execution read.
+    "testlink_link_bug": (
+        ".agents/skills/testlink-execution/SKILL.md",
+        "docs/quickref-workflow.md",
+        ".agents/skills/testlink-execution/references/link-bug.md",
+    ),
     "testlink_testcase_maintenance": (
         ".agents/skills/testlink-testcase-maintenance/SKILL.md",
         ".agents/skills/testlink-testcase-maintenance/references/protected-write.md",

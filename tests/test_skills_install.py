@@ -51,6 +51,7 @@ class InstallSkillsTests(unittest.TestCase):
                         self.assertTrue(Path(reference).is_file(), reference)
                     self.assertFalse((skill_dir / "agents").exists())
             self.assertTrue((target / "testlink-testcase-maintenance" / "references" / "protected-write.md").is_file())
+            self.assertTrue((target / "testlink-execution" / "references" / "link-bug.md").is_file())
 
     def test_dry_run_writes_nothing(self) -> None:
         with TemporaryDirectory() as tmp:
