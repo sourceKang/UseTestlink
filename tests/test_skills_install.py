@@ -53,6 +53,41 @@ class InstallSkillsTests(unittest.TestCase):
             self.assertTrue((target / "testlink-testcase-maintenance" / "references" / "protected-write.md").is_file())
             self.assertTrue((target / "testlink-execution" / "references" / "link-bug.md").is_file())
 
+    def test_docs_cited_by_installed_docs_are_installed_too(self) -> None:
+        with TemporaryDirectory() as tmp:
+            self.install(Path(tmp))
+            dangling = [
+                f"{path.relative_to(tmp).as_posix()} -> {name}"
+                for path in sorted(Path(tmp).glob("*/docs/*.md"))
+                for name in sorted(set(re.findall(r"docs/([\w.-]+\.md)", path.read_text(encoding="utf-8"))))
+                if not (path.parent / name).is_file()
+            ]
+            self.assertEqual([], dangling)
+
+    def _install_one(self, root: Path, docs: dict[str, str]):
+        skill = root / "source" / "demo"
+        skill.mkdir(parents=True)
+        (skill / "SKILL.md").write_text("Read `docs/a.md`.", encoding="utf-8")
+        (root / "docs").mkdir()
+        for name, text in docs.items():
+            (root / "docs" / name).write_text(text, encoding="utf-8")
+        return install_skills(target=root / "target", source=root / "source", docs=root / "docs")
+
+    def test_indirect_doc_cycle_ends_and_unrelated_docs_stay_out(self) -> None:
+        with TemporaryDirectory() as tmp:
+            result = self._install_one(
+                Path(tmp), {"a.md": "see docs/b.md", "b.md": "see docs/c.md", "c.md": "see docs/a.md", "x.md": ""}
+            )
+            self.assertEqual(["a.md", "b.md", "c.md"], result["skills"][0]["docs"])
+            installed = {path.name for path in (Path(tmp) / "target" / "demo" / "docs").iterdir()}
+            self.assertEqual({"a.md", "b.md", "c.md"}, installed)
+
+    def test_missing_indirect_doc_fails_before_writing(self) -> None:
+        with TemporaryDirectory() as tmp:
+            with self.assertRaisesRegex(FileNotFoundError, "gone.md"):
+                self._install_one(Path(tmp), {"a.md": "see docs/gone.md"})
+            self.assertFalse((Path(tmp) / "target").exists())
+
     def test_dry_run_writes_nothing(self) -> None:
         with TemporaryDirectory() as tmp:
             result = self.install(Path(tmp), dry_run=True)

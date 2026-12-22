@@ -154,7 +154,7 @@ before any TestLink or Redmine preview call:
 
 ## Confirmation Contract
 
-- `qa_preview_report_artifact` is read-only, persists the exact redacted plan/review under `local/`, and returns its path plus canonical `preview_digest`.
+- `qa_preview_report_artifact` is read-only, persists the exact redacted plan/review under `artifact_dir` (default `<data dir>/qa_previews`; the data dir is `TESTLINK_AGENT_DATA_DIR`, else `%LOCALAPPDATA%\testlink-agent` on Windows or `~/.testlink-agent` elsewhere), and returns its path plus canonical `preview_digest`.
 - The conversational response is bounded: aggregate counts, warnings, target, a short testcase sample, artifact path, and digest. Exact per-item payloads stay in the review artifact.
 - `qa_execute_preview_artifact` requires `write: true`, the same `operation_id`, the returned `preview_artifact`, and the matching digest. The coordinator loads that plan instead of rebuilding it from repeated arguments.
 - Any changed report (any one of `reports`), target, template, custom field, or Redmine opt-in invalidates the digest and requires a new preview.

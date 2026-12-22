@@ -3,8 +3,8 @@
 The skills live in this repository under `.agents/skills` and are packaged as
 `testlink_agent_skills`; the docs they cite are packaged as `testlink_agent_docs`.
 Teammates install with pipx and have no checkout, so each installed skill gets the
-docs it cites copied next to it, and `docs/<name>.md` references in SKILL.md are
-rewritten to those copies.
+docs it cites, and the docs those cite in turn, copied next to it. `docs/<name>.md`
+references in SKILL.md are rewritten to those copies.
 
 An installed skill carries a marker file. A directory without the marker belongs to
 someone else and is never overwritten unless the caller passes force.
@@ -68,6 +68,19 @@ def _rewrite_doc_references(text: str, docs_dir: Path) -> tuple[str, list[str]]:
     return _DOC_REFERENCE.sub(replace, text), cited
 
 
+def _with_indirect_docs(cited: list[str], docs: Path) -> list[str]:
+    """Return the cited docs followed by every doc they reach through further citations."""
+    reached = list(cited)
+    for name in reached:  # grows while iterating; the membership check ends citation cycles
+        path = docs / name
+        if not path.is_file():
+            continue  # the caller reports missing docs
+        for found in _DOC_REFERENCE.findall(path.read_text(encoding="utf-8")):
+            if found not in reached:
+                reached.append(found)
+    return reached
+
+
 def install_skills(
     *,
     target: Path | None = None,
@@ -94,6 +107,7 @@ def install_skills(
         action = "update" if destination.exists() else "install"
         skill_text = (source / name / "SKILL.md").read_text(encoding="utf-8")
         rewritten, cited = _rewrite_doc_references(skill_text, destination / "docs")
+        cited = _with_indirect_docs(cited, docs)
         missing = [doc for doc in cited if not (docs / doc).is_file()]
         if missing:
             raise FileNotFoundError(f"Skill {name} cites docs that are not packaged: {', '.join(missing)}")

@@ -72,8 +72,8 @@ testlink-agent install-skills            # add --dry-run to preview, --target to
 ```
 
 Each skill is written to `~/.claude/skills/<name>/` with a `.testlink-agent-skill` marker,
-its `references/`, and the cited docs under `docs/`; `docs/<name>.md` references are
-rewritten to those copies. A same-named directory without the marker is skipped (exit
+its `references/`, and the cited docs (plus the docs those cite) under `docs/`;
+`docs/<name>.md` references in `SKILL.md` are rewritten to those copies. A same-named directory without the marker is skipped (exit
 code 1) unless `--force` is given. Re-run the command after every upgrade.
 
 ## Codex Registration
