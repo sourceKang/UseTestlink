@@ -308,7 +308,10 @@ it. Prefer an evidence comment over a description rewrite on an issue RD is alre
 An agent never decides on its own to close an issue. A human may authorize it to close one with
 `redmine_close_issue` after reviewing the preview: the issue, its current status, the explicit
 closed status (`is_closed: true`, ID read from project metadata, never guessed), and the closing
-note. The write sends only `status_id` and the note. Reopening, moving between closed statuses,
+note. The write sends only `status_id` and the note, plus the "Fix Version" custom field when the user
+confirmed a `fix_version` (some projects require it to close). That field is resolved by exact name
+from the issue and is not the manager-only `fixed_version_id`; no other custom field can be written
+this way. Reopening, moving between closed statuses,
 and any other status change remain out of scope.
 
 ## Field Discovery Checklist

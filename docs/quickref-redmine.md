@@ -34,8 +34,8 @@ only for the cases listed at the end.
   (one field per write), or `redmine_close_issue`.
 - Close only when the user authorizes it: closed status ID or name (`is_closed: true`) read from
   metadata, current status in `allowed_from` (default Resolved, Released), preview of issue,
-  current -> target status and note, then the confirmed digest. Never
-  reopen or change other status, assignee, or fixed version.
+  current -> target status and note, then the confirmed digest. Pass user-given
+  `fix_version` if required. Never reopen or change other status, assignee, or fixed version.
 - Every write: preview, explicit confirmation, unchanged digest, readback, audit ID.
 
 ## Read docs/redmine-fields.md When

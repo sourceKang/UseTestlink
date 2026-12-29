@@ -284,8 +284,19 @@ class RedmineClient:
             raise RedmineMcpError(f"Redmine {field} must not be empty.", code="INVALID_ARGUMENT")
         return self.request_json("PUT", f"/issues/{issue_id}.json", {"issue": {field: value}})
 
-    def close_issue(self, issue_id: str | int, status_id: int, notes: str | None = None) -> dict[str, Any]:
-        """PUT only status_id (and an optional closing note); every other field is left untouched."""
+    def close_issue(
+        self,
+        issue_id: str | int,
+        status_id: int,
+        notes: str | None = None,
+        *,
+        fix_version: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """PUT only status_id, an optional closing note, and the optional Fix Version custom field.
+
+        `fix_version` is the single `{"id", "value"}` entry resolved from the issue itself; no other
+        custom field can be passed, and every other field is left untouched.
+        """
         if not str(issue_id).strip():
             raise RedmineMcpError("Redmine issue ID is required.", code="INVALID_ARGUMENT")
         if not isinstance(status_id, int) or isinstance(status_id, bool) or status_id <= 0:
@@ -293,6 +304,19 @@ class RedmineClient:
         issue: dict[str, Any] = {"status_id": status_id}
         if notes:
             issue["notes"] = notes
+        if fix_version is not None:
+            field_id = fix_version.get("id")
+            if (
+                set(fix_version) != {"id", "value"}
+                or not isinstance(field_id, int)
+                or isinstance(field_id, bool)
+                or field_id <= 0
+                or not fix_version["value"]
+            ):
+                raise RedmineMcpError(
+                    "fix_version requires a positive integer id and a non-blank value.", code="INVALID_ARGUMENT"
+                )
+            issue["custom_fields"] = [dict(fix_version)]
         return self.request_json("PUT", f"/issues/{issue_id}.json", {"issue": issue})
 
     def get_issue_journals(self, issue_id: str | int) -> list[dict[str, Any]]:

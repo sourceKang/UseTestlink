@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import difflib
 import hashlib
+import json
 import re
 import threading
 from pathlib import Path
@@ -1823,6 +1824,79 @@ def _issue_status_id(issue: dict[str, Any]) -> int:
     return int(status.get("id") or 0) if isinstance(status, dict) else 0
 
 
+# The only custom field a close may set. Its ID differs per project, so it is always resolved by
+# exact name from the issue itself. Not the built-in, manager-only `fixed_version_id`.
+_FIX_VERSION_FIELD_NAME = "Fix Version"
+_FIX_VERSION_MAX_LENGTH = 255
+
+
+def _validate_fix_version(value: Any) -> str:
+    if not isinstance(value, str):
+        raise RedmineMcpError("fix_version must be a string.", code="INVALID_ARGUMENT")
+    if _SUBJECT_CONTROL_RE.search(value):
+        raise RedmineMcpError(
+            "fix_version must be a single line without control characters.", code="INVALID_ARGUMENT"
+        )
+    if not value.strip():
+        raise RedmineMcpError(
+            "fix_version must not be blank; omit it to leave the field unchanged.", code="INVALID_ARGUMENT"
+        )
+    return _require_text("fix_version", value, max_length=_FIX_VERSION_MAX_LENGTH)
+
+
+def _fix_version_field(issue: dict[str, Any]) -> dict[str, Any]:
+    """Find the issue's own "Fix Version" custom field by exact name; fail closed otherwise."""
+    fields = issue.get("custom_fields") if isinstance(issue.get("custom_fields"), list) else []
+    matches = [
+        field
+        for field in fields
+        if isinstance(field, dict) and str(field.get("name") or "").strip() == _FIX_VERSION_FIELD_NAME
+    ]
+    if not matches:
+        raise RedmineMcpError(
+            f"Issue {issue.get('id')} has no custom field named {_FIX_VERSION_FIELD_NAME!r}; "
+            "fix_version cannot be set and nothing was written.",
+            code="FIX_VERSION_FIELD_MISSING",
+        )
+    if len(matches) > 1:
+        ids = ", ".join(str(field.get("id")) for field in matches)
+        raise RedmineMcpError(
+            f"Issue {issue.get('id')} has several custom fields named {_FIX_VERSION_FIELD_NAME!r} "
+            f"(IDs {ids}); the target is ambiguous and nothing was written.",
+            code="FIX_VERSION_FIELD_AMBIGUOUS",
+        )
+    field = matches[0]
+    field_id = str(field.get("id") or "").strip()
+    if not field_id.isdigit() or int(field_id) <= 0:
+        raise RedmineMcpError(
+            f"Custom field {_FIX_VERSION_FIELD_NAME!r} has no usable ID.", code="INVALID_RESPONSE"
+        )
+    return {
+        "id": int(field_id),
+        "multiple": bool(field.get("multiple")) or isinstance(field.get("value"), list),
+        "values": [value for value in _custom_field_values(issue, field_id) or [] if value],
+    }
+
+
+def _other_custom_fields(issue: dict[str, Any], excluded_id: int) -> dict[str, Any]:
+    fields = issue.get("custom_fields") if isinstance(issue.get("custom_fields"), list) else []
+    return {
+        f"custom_field:{field.get('id')}": _normalized_field_value(field.get("value"))
+        for field in fields
+        if isinstance(field, dict) and str(field.get("id")) != str(excluded_id)
+    }
+
+
+def _redmine_error_text(message: str) -> str:
+    """Return Redmine's own validation messages from an `HTTP 422: {"errors": [...]}` error."""
+    body = message.partition(": ")[2]
+    try:
+        errors = json.loads(body).get("errors")
+    except (ValueError, AttributeError):
+        return body or message
+    return "; ".join(str(item) for item in errors) if isinstance(errors, list) and errors else body
+
+
 def redmine_close_issue(
     *,
     operation_id: str,
@@ -1832,6 +1906,7 @@ def redmine_close_issue(
     notes: str | None = None,
     expected_current_status_id: Any = None,
     allowed_from: Any = None,
+    fix_version: str | None = None,
     template_file: str | None = None,
     write: bool = False,
     preview_digest: str | None = None,
@@ -1846,6 +1921,10 @@ def redmine_close_issue(
     (default Resolved, Released), read again at write time. The digest binds the issue ID, its status read at
     preview time, the target status and the closing note, so an issue whose status moved after
     preview is not closed. The PUT body carries only `status_id` and the optional note.
+
+    `fix_version` optionally sets the issue's "Fix Version" custom field in the same PUT, for
+    projects that require it to close. The field ID, its current value and the new value are then
+    bound into the digest too; without it nothing about the close changes.
     """
     attempt_audit_id: str | None = None
     selected_issue_id = ""
@@ -1853,12 +1932,16 @@ def redmine_close_issue(
     target_status: dict[str, Any] | None = None
     selected_notes = ""
     status_written = False
+    selected_fix_version: str | None = None
+    fix_version_change: dict[str, Any] | None = None
     verification: dict[str, Any] | None = None
     format_validation: dict[str, Any] | None = None
     try:
         settings, client = _runtime(env_file, timeout)
         selected = validate_environment(environment, settings.environment)
         selected_issue_id = _require_text("issue_id", issue_id)
+        if fix_version is not None:
+            selected_fix_version = _validate_fix_version(fix_version)
         raw_status = str(status_id if status_id is not None else "").strip()
         if not raw_status or (raw_status.isdigit() and int(raw_status) <= 0):
             raise RedmineMcpError("status_id must be a positive status ID or a status name.", code="INVALID_ARGUMENT")
@@ -1907,6 +1990,15 @@ def redmine_close_issue(
             {**(before.get("status") or {}), "is_closed": bool((statuses.get(current_id) or {}).get("is_closed"))}
         )
         issue_url = client.issue_url(selected_issue_id)
+        fix_field: dict[str, Any] | None = None
+        if selected_fix_version is not None:
+            fix_field = _fix_version_field(before)
+            fix_version_change = {
+                "field_id": fix_field["id"],
+                "field_name": _FIX_VERSION_FIELD_NAME,
+                "from": ", ".join(fix_field["values"]),
+                "to": selected_fix_version,
+            }
 
         if write:
             # Resume: an earlier attempt with this digest already closed the issue.
@@ -1916,6 +2008,7 @@ def redmine_close_issue(
                     or previous.get("issue_id") != selected_issue_id
                     or (previous.get("target_status") or {}).get("id") != target_status_id
                     or current_id != target_status_id
+                    or (fix_field is not None and fix_field["values"] != [selected_fix_version])
                 ):
                     continue
                 if previous.get("status") != "closed":
@@ -1973,6 +2066,19 @@ def redmine_close_issue(
         else:
             action = _CLOSE_ACTION
         write_fields = ["status_id", "notes"] if selected_notes else ["status_id"]
+        if fix_field is not None:
+            write_fields.append(f"custom_fields[{fix_field['id']}] ({_FIX_VERSION_FIELD_NAME})")
+            if fix_field["values"] != [selected_fix_version]:
+                if action != _CLOSE_ACTION:
+                    warnings.append(
+                        f"{_FIX_VERSION_FIELD_NAME} is not updated either: it is only written together "
+                        "with a close."
+                    )
+                elif fix_field["values"]:
+                    warnings.append(
+                        f"{_FIX_VERSION_FIELD_NAME} already has a different value: "
+                        f"{fix_version_change['from']!r} will be replaced by {selected_fix_version!r}."
+                    )
         plan = {
             "schema_version": CONTRACT_SCHEMA_VERSION,
             "operation_id": _require_text("operation_id", operation_id, max_length=128),
@@ -1989,6 +2095,9 @@ def redmine_close_issue(
             "format_validation": format_validation,
             "warnings": warnings,
         }
+        if fix_version_change is not None:
+            # Added only when requested, so a close without fix_version keeps its digest.
+            plan["fix_version_change"] = {**fix_version_change, "from": fix_field["values"]}
         assert_safe_contract(plan)
         if not write:
             preview = {
@@ -2008,6 +2117,8 @@ def redmine_close_issue(
                 "write_fields": write_fields,
                 "warnings": warnings,
             }
+            if fix_version_change is not None:
+                preview["fix_version_change"] = fix_version_change
             if format_validation is not None:
                 preview["text_format"] = text_format
                 preview["format_validation"] = format_validation
@@ -2015,8 +2126,11 @@ def redmine_close_issue(
         try:
             validate_preview_digest(plan, str(preview_digest or ""))
         except ContractError as exc:
+            fix_hint = (
+                f" with {_FIX_VERSION_FIELD_NAME} {fix_version_change['from']!r}" if fix_version_change else ""
+            )
             raise RedmineMcpError(
-                f"{exc} Issue {selected_issue_id} is now {current_status['name']} ({current_id}); "
+                f"{exc} Issue {selected_issue_id} is now {current_status['name']} ({current_id}){fix_hint}; "
                 "if it changed after preview, review it and run a new preview.",
                 code="PREVIEW_DIGEST_MISMATCH",
             ) from exc
@@ -2030,6 +2144,8 @@ def redmine_close_issue(
             "allowed_from": allowed_ids,
             "notes_sha256": _sha256(selected_notes) if selected_notes else None,
         }
+        if fix_version_change is not None:
+            audit_values["fix_version_change"] = fix_version_change
         started_audit = write_operation_audit(
             {
                 "schema_version": CONTRACT_SCHEMA_VERSION,
@@ -2045,14 +2161,46 @@ def redmine_close_issue(
             audit_dir,
         )
         attempt_audit_id = started_audit.name
-        client.close_issue(selected_issue_id, target_status_id, selected_notes or None)
+        if fix_field is None:
+            client.close_issue(selected_issue_id, target_status_id, selected_notes or None)
+        else:
+            try:
+                client.close_issue(
+                    selected_issue_id,
+                    target_status_id,
+                    selected_notes or None,
+                    fix_version={
+                        "id": fix_field["id"],
+                        "value": [selected_fix_version] if fix_field["multiple"] else selected_fix_version,
+                    },
+                )
+            except RedmineMcpError as exc:
+                if exc.code != "HTTP_422":
+                    raise
+                raise RedmineMcpError(
+                    f"Redmine rejected closing issue {selected_issue_id} with {_FIX_VERSION_FIELD_NAME} "
+                    f"{selected_fix_version!r} (HTTP 422): {_redmine_error_text(exc.message)}. Status and "
+                    f"{_FIX_VERSION_FIELD_NAME} are sent in one request, so neither was changed. No other "
+                    "value was tried; ask the user for a value Redmine accepts and run a new preview.",
+                    code="HTTP_422",
+                ) from exc
         status_written = True
         after = client.get_issue(selected_issue_id)
         actual_id = _issue_status_id(after)
         before_snapshot = _close_snapshot(before)
         after_snapshot = _close_snapshot(after)
-        changed_fields = [name for name in before_snapshot if before_snapshot[name] != after_snapshot[name]]
-        verified = actual_id == target_status_id
+        if fix_field is not None:
+            before_snapshot.update(_other_custom_fields(before, fix_field["id"]))
+            after_snapshot.update(_other_custom_fields(after, fix_field["id"]))
+        changed_fields = [name for name in before_snapshot if before_snapshot[name] != after_snapshot.get(name)]
+        status_verified = actual_id == target_status_id
+        actual_fix_values: list[str] = []
+        if fix_field is not None:
+            actual_fix_values = [
+                value for value in _custom_field_values(after, str(fix_field["id"])) or [] if value
+            ]
+        fix_version_verified = fix_field is None or actual_fix_values == [selected_fix_version]
+        verified = status_verified and fix_version_verified
         verification = {
             "status": "verified" if verified else "verification_failed",
             "verified": verified,
@@ -2063,6 +2211,20 @@ def redmine_close_issue(
             "other_fields_unchanged": not changed_fields,
             "changed_fields": changed_fields,
         }
+        if fix_field is not None:
+            verification["fix_version"] = {
+                "verified": fix_version_verified,
+                "expected": selected_fix_version,
+                "actual": ", ".join(actual_fix_values),
+            }
+        if status_verified and not fix_version_verified:
+            raise RedmineMcpError(
+                f"Issue {selected_issue_id} is now {target_status['name']}, but its "
+                f"{_FIX_VERSION_FIELD_NAME} reads back as {', '.join(actual_fix_values)!r} instead of "
+                f"{selected_fix_version!r}; your role may not be allowed to edit this field. Check the "
+                "issue in Redmine.",
+                code="VERIFICATION_FAILED",
+            )
         if not verified:
             raise RedmineMcpError(
                 "Redmine issue status readback does not match the confirmed close; the Redmine workflow "
@@ -2070,9 +2232,10 @@ def redmine_close_issue(
                 code="VERIFICATION_FAILED",
             )
         if changed_fields:
+            sent = "status was" if fix_field is None else f"status and {_FIX_VERSION_FIELD_NAME} were"
             warnings.append(
-                "These fields differ between the pre-write read and the readback although only the "
-                f"status was sent: {', '.join(changed_fields)}. Check the issue history."
+                f"These fields differ between the pre-write read and the readback although only the {sent} sent: "
+                f"{', '.join(changed_fields)}. Check the issue history."
             )
         audit_path = write_operation_audit(
             {
@@ -2090,21 +2253,22 @@ def redmine_close_issue(
             audit_dir,
             audit_id=attempt_audit_id,
         )
-        return _success(
-            {
-                "schema_version": CONTRACT_SCHEMA_VERSION,
-                "operation_id": operation_id,
-                "environment": selected,
-                "preview_digest": str(preview_digest),
-                "status": "closed",
-                "issue_id": selected_issue_id,
-                "issue_url": issue_url,
-                "status_change": {"from": current_status, "to": target_status},
-                "verification": verification,
-                "warnings": warnings,
-                "audit_id": audit_path.name,
-            }
-        )
+        result = {
+            "schema_version": CONTRACT_SCHEMA_VERSION,
+            "operation_id": operation_id,
+            "environment": selected,
+            "preview_digest": str(preview_digest),
+            "status": "closed",
+            "issue_id": selected_issue_id,
+            "issue_url": issue_url,
+            "status_change": {"from": current_status, "to": target_status},
+            "verification": verification,
+            "warnings": warnings,
+            "audit_id": audit_path.name,
+        }
+        if fix_version_change is not None:
+            result["fix_version_change"] = fix_version_change
+        return _success(result)
     except Exception as exc:
         audit_id = None
         if write:
@@ -2122,6 +2286,7 @@ def redmine_close_issue(
                     "target_status": target_status,
                     "notes_sha256": _sha256(selected_notes) if selected_notes else None,
                     "status_written": status_written,
+                    **({"fix_version_change": fix_version_change} if fix_version_change is not None else {}),
                     "format_validation": _format_validation_audit(format_validation),
                     "verification": verification,
                 },

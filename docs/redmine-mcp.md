@@ -217,9 +217,23 @@ confirmed it. It is in its own `close` toolset (also in `all`), which no usage p
   fails with `STATUS_NOT_CLOSED`, an unknown one with `INVALID_ARGUMENT`; both list the closed
   statuses.
 - `notes` (optional) is the closing comment, checked with the template text-format validation.
+- `fix_version` (optional string) sets the issue's "Fix Version" custom field in the same update,
+  for projects where Redmine refuses to close without it (HTTP 422 "Fix Version cannot be blank").
+  - It is the only custom field this tool can write. The ID differs per project, so it is resolved
+    from the issue's own custom fields by the exact name `Fix Version`; none fails with
+    `FIX_VERSION_FIELD_MISSING`, several with `FIX_VERSION_FIELD_AMBIGUOUS`. The built-in,
+    manager-only `fixed_version_id` is a different field and stays blocked.
+  - The value must come from the user, never guessed. A blank value is `INVALID_ARGUMENT`; omit the
+    input to leave the field alone.
+  - A different existing value is replaced, with a warning in the preview; on a multi-value field
+    the new value replaces every existing one.
+  - If Redmine rejects the value, the write fails with `HTTP_422` and Redmine's own reason. Neither
+    status nor Fix Version changes, and no other value is tried.
 - Preview (default): returns the issue subject, `status_change` (`from` → `to`), the note,
   `write_fields` (`status_id`, plus `notes` when given), and `preview_digest`. The digest binds the
-  issue ID, the status read at preview time, the target status, and the note.
+  issue ID, the status read at preview time, the target status, and the note. With `fix_version` it
+  also returns `fix_version_change` (`from` → `to`), lists the field in `write_fields`, and binds
+  the field ID, current value, and new value into the digest.
 - `allowed_from` (optional list of status IDs or names, default `Resolved`, `Released`; default
   names this Redmine lacks are skipped) lists the statuses the issue may be in now; any other
   open status fails with `STATUS_NOT_ALLOWED`, in preview and again at write time. The resolved
@@ -227,15 +241,17 @@ confirmed it. It is in its own `close` toolset (also in `all`), which no usage p
   New -> Resolved -> Released -> Closed; status IDs differ per Redmine, so read them from metadata.
 - Optional `expected_current_status_id` fails with `STATUS_CHANGED` when the status differs.
 - Write (`write: true` + `preview_digest`): re-reads the issue; if its status left `allowed_from`
-  the write fails with `STATUS_NOT_ALLOWED`, otherwise a status that moved after preview fails with
-  `PREVIEW_DIGEST_MISMATCH`. The PUT body is
-  `{"issue": {"status_id": <id>, "notes": "..."}}` only.
+  the write fails with `STATUS_NOT_ALLOWED`, otherwise a status (or, with `fix_version`, a Fix
+  Version) that moved after preview fails with `PREVIEW_DIGEST_MISMATCH`. The PUT body is
+  `{"issue": {"status_id": <id>, "notes": "..."}}` only, plus
+  `"custom_fields": [{"id": <id>, "value": "..."}]` for a confirmed `fix_version`.
 - After the PUT it reads the issue back. A status that did not change (for example the Redmine
-  workflow does not allow this transition for your role) fails with `VERIFICATION_FAILED`; a
+  workflow does not allow this transition for your role), or a Fix Version that was not stored
+  (reported in `verification.fix_version`), fails with `VERIFICATION_FAILED`; a
   difference in other fields is reported in `verification.changed_fields`.
 - An issue already in the target status previews as `no-change`; an issue already closed in another
   closed status previews as `blocked`. Both writes are `WRITE_BLOCKED`.
-- Audit action `close-issue` records the previous and target status, so a wrong close can be
+- Audit action `close-issue` records the previous and target status (and Fix Version), so a wrong close can be
   reopened by hand. A retry with the same `operation_id` and `preview_digest` whose issue is already
   in the target status returns `skipped-resume`.
 
@@ -248,7 +264,7 @@ confirmed it. It is in its own `close` toolset (also in `all`), which no usage p
 - Closed dedupe match: block and require a human decision; never reopen automatically.
 - No match: preview issue creation.
 - Comments use an `issue.notes` payload, plus `issue.uploads` only when attachments were confirmed.
-- Status, assignee, and fixed version are not modified automatically. An issue is closed only through `redmine_close_issue`, after the user confirmed the issue, the closed status, and the note in the preview; never on the agent's own judgment.
+- Status, assignee, and fixed version are not modified automatically. An issue is closed only through `redmine_close_issue`, after the user confirmed the issue, the closed status, the note, and any Fix Version in the preview; never on the agent's own judgment.
 - An existing issue's subject or description changes only through `redmine_update_subject` / `redmine_update_description`, which send that one field alone.
 - Every attempted write first creates a redacted `started` audit and updates the same record with success or failure under `<data dir>/redmine_audit/` by default (`%LOCALAPPDATA%\testlink-agent` or `TESTLINK_AGENT_DATA_DIR`; see `docs/workflow.md` Audit Locations).
 - Comment retry with the same `operation_id` and `preview_digest`: an `added` audit is skipped; a `started` or `failed` audit is first checked against the issue journals by notes digest. A matching journal marks the audit `added` (`recovered`) and skips the write, so a timeout after Redmine applied the comment does not post it twice. With no match, `started` fails closed (`INDETERMINATE_OPERATION`) and `failed` retries the write.
