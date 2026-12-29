@@ -50,14 +50,14 @@ Do not publish a release tag from an unreviewed or partially merged branch.
 Install once per Windows user, not once per consuming project:
 
 ```powershell
-pipx install "git+https://github.com/sourceKang/UseTestlink.git@v1.9.14"
+pipx install "git+https://github.com/sourceKang/UseTestlink.git@v1.9.15"
 ```
 
 If an editable or obsolete installation already exists, replace it explicitly:
 
 ```powershell
 pipx uninstall testlink-agent
-pipx install "git+https://github.com/sourceKang/UseTestlink.git@v1.9.14"
+pipx install "git+https://github.com/sourceKang/UseTestlink.git@v1.9.15"
 ```
 
 Run `pipx ensurepath` once if the pipx binary directory is not already on `PATH`, then
@@ -180,10 +180,17 @@ the `redmine-issue` and `testlink-execution` descriptions name every write actio
 to `testlink-execution/references/link-bug.md`, and docs cited by other installed docs are now copied
 too. Run `testlink-agent install-skills` to get them.
 
+From v1.9.15, `redmine_close_issue` accepts an optional `fix_version`: the value the user confirmed
+for the issue's "Fix Version" custom field, sent in the same update as the closed status, for projects
+where Redmine refuses to close while that field is blank. The field is found on the issue by exact
+name, and the current and new value are part of the preview and its digest. It is not the
+manager-only `fixed_version_id`. Without `fix_version` nothing changes. Run
+`testlink-agent install-skills` to get the updated `redmine-issue` skill.
+
 After a newer reviewed tag is published:
 
 ```powershell
-pipx install --force "git+https://github.com/sourceKang/UseTestlink.git@v1.9.14"
+pipx install --force "git+https://github.com/sourceKang/UseTestlink.git@v1.9.15"
 ```
 
 Run `testlink-agent install-skills` to refresh the installed skills. Change any toolset setting
@@ -198,7 +205,7 @@ reproducible release identity.
 Reinstall the previously approved tag:
 
 ```powershell
-pipx install --force "git+https://github.com/sourceKang/UseTestlink.git@v1.9.13"
+pipx install --force "git+https://github.com/sourceKang/UseTestlink.git@v1.9.14"
 ```
 
 Restart Codex and verify the installed version. Rollback changes only the local MCP
