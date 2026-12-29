@@ -265,7 +265,8 @@ TOOLS: list[dict[str, Any]] = [
         "description": (
             "Preview by default or close one issue after a human confirmed the preview digest; "
             "status_id must be an explicit closed status (ID or name); the current status must be in "
-            "allowed_from (default Resolved, Released); fails if the status changed since preview."
+            "allowed_from (default Resolved, Released); fix_version optionally sets the Fix Version custom "
+            "field in the same update; fails if the status or that field changed since preview."
         ),
         "inputSchema": schema(
             {
@@ -284,6 +285,10 @@ TOOLS: list[dict[str, Any]] = [
                         "Checked again at write time."
                     ),
                 },
+                "fix_version": string(
+                    "Optional value the user confirmed for the issue's custom field named exactly "
+                    "Fix Version (not fixed_version_id); use when Redmine requires it to close. Never guess it."
+                ),
                 "template_file": string("Validated project template JSON."),
                 "write": {"type": "boolean", "default": False},
                 "preview_digest": string("Digest from the reviewed preview."),

@@ -222,7 +222,7 @@ Use for Redmine/eITS-only operations:
 - `redmine_preview_bug` / `redmine_create_bug`
 - `redmine_preview_comment` / `redmine_add_comment`
 - `redmine_update_subject` / `redmine_update_description` (single-field correction of an existing issue)
-- `redmine_close_issue` (close one issue after the user confirmed the preview; separate `close` toolset)
+- `redmine_close_issue` (close one issue, optionally with its Fix Version custom field, after the user confirmed the preview; separate `close` toolset)
 
 Bug, comment, subject, description, and close writes require `write: true` and the matching preview digest. Bug creation
 accepts optional local image attachments whose content hash, filename, MIME type, and size
