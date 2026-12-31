@@ -1,0 +1,4 @@
+interface:
+  display_name: "TestLink Worktime"
+  short_description: "List, record or correct your own TestLink working hours."
+  default_prompt: "Use $testlink-worktime to preview my working hours before recording them."

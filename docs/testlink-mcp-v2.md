@@ -163,6 +163,11 @@ current one for every other tool too.
   notes excerpt; use `include_details=true` with `release_note_id` for the full text. TestLink returns
   at most 500 notes, and a warning says when the list may be cut.
 
+Both writes run the same code as the TestLink web page, so TestLink may also send its usual notification
+e-mails; the endpoint does not say to whom. A documented rejection (HTTP 4xx, or a 502 that the endpoint
+itself explains in JSON because the issue tracker is unreadable) stored nothing and can be retried with
+the same preview. HTTP 500, any other 502, or a timeout may have stored something.
+
 ### Recording working hours
 
 `testlink_submit_other_task` handles one entry per call, for the API key owner only:
@@ -198,6 +203,8 @@ writes the result to the related testcases, and changes the linked Redmine/Jira 
 - The user decides the result. Before asking for confirmation, read the issue with `redmine_get_issue`
   (see `pre_write_checks`) and show its current status with the preview: note, issue, effect, related
   testcases, notes, and duration.
+- The linked issue must already be released; otherwise TestLink refuses a status with HTTP 409. Every
+  write, notes only included, adds an execution record.
 - Write with the same input, `write=true` and the unchanged `preview_digest`. Any change to the note, such
   as a result submitted on the web page, needs a new preview.
 - Success needs both the stored result, read back, and the issue status reported by TestLink.

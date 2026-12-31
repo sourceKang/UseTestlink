@@ -46,6 +46,9 @@ Claude Code（含 Desktop 的 Code 分頁）就能在任何專案依任務載入
 | `manual-qa` | `testlink-mcp`、`redmine-mcp` 皆設 `manual-qa`（不註冊 qa-integration-agent） | 逐筆回報結果、關聯 bug、直接預覽與建立 Redmine bug／留言 |
 | `bug-tracking` | `testlink-mcp`、`redmine-mcp` 皆設 `bug-tracking` | 只查詢與追蹤，不寫入 |
 
+testlink-mcp 另有選用的 `worktime`（工時）與 `release-verify`（Release Note 驗證結果），不在任何預設組合內，
+需要時附加在後面，例如 `manual-qa,worktime`，並設定對應的端點名稱（見 `docs/testlink-mcp-v2.md`）。
+
 testlink-mcp 與 redmine-mcp 未設定時只提供唯讀的 `discovery`；要寫入必須明確選擇。
 `all` 會帶入 `delete_execution` 等舊工具，`doctor` 會對它提出 warning。
 Desktop 的設定是全域的，若不同專案需要不同情境，Claude Code 可改在各專案的 `.mcp.json` 設定（見下節）。

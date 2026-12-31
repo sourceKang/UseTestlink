@@ -15,7 +15,15 @@ from qa_mcp_contracts import CONTRACT_SCHEMA_VERSION, assert_safe_contract, payl
 from testlink_agent_core.errors import TestLinkError
 
 from .config import DEFAULT_AUDIT_DIR, write_client
-from .site_write import finished_operation, invalid, plain_text, post_once, same_text, validate_operation_id
+from .site_write import (
+    MAIL_EFFECT,
+    finished_operation,
+    invalid,
+    plain_text,
+    post_once,
+    same_text,
+    validate_operation_id,
+)
 from .work_api import (
     OTHER_TASKS_ENDPOINT_ENV,
     TASK_TYPES,
@@ -266,6 +274,7 @@ def submit_other_task(
             "side_effects": [
                 "Recorded under the API key owner. The API cannot delete an entry.",
                 "Redmine is not updated; rm_id is only a reference link.",
+                MAIL_EFFECT,
             ],
             "warnings": warnings,
         }
