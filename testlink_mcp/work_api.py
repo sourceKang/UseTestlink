@@ -1,9 +1,10 @@
-"""Read-only access to the corporate Other Tasks and Release Note Verify endpoints.
+"""Access to the corporate Other Tasks and Release Note Verify endpoints.
 
 Both are site-specific JSON endpoints under the TestLink web root. Their script names are
 configuration (TESTLINK_OTHER_TASKS_ENDPOINT, TESTLINK_RELEASE_NOTE_ENDPOINT) and are not
 recorded in this repository. The personal TestLink API key goes in the X-API-Key header, so
-requests always use https and never follow redirects. Only GET is implemented here.
+requests always use https and never follow redirects. The list tools here only GET; the
+protected working-hours write is in worktime.py.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ import re
 import urllib.error
 import urllib.parse
 import urllib.request
+from dataclasses import dataclass
 from datetime import date
 from typing import Any, Callable
 from urllib.parse import urlsplit, urlunsplit
@@ -22,7 +24,7 @@ from qa_mcp_contracts import CONTRACT_SCHEMA_VERSION
 from testlink_agent_core.errors import TestLinkError
 
 from . import custom_api
-from .config import load_runtime, validate_environment
+from .config import TestLinkRuntime, load_runtime, validate_environment
 
 
 OTHER_TASKS_ENDPOINT_ENV = "TESTLINK_OTHER_TASKS_ENDPOINT"
@@ -84,12 +86,33 @@ def _error_detail(body: bytes) -> str:
     return str(payload.get("error") or "")[:500] if isinstance(payload, dict) else ""
 
 
-def _get_rows(url: str, params: dict[str, str], *, api_key: str, timeout: int, field: str) -> list[dict[str, Any]]:
-    target = f"{url}?{urllib.parse.urlencode(params)}" if params else url
-    request = urllib.request.Request(target, headers={"X-API-Key": api_key, "Accept": "application/json"})
+@dataclass(frozen=True)
+class Endpoint:
+    runtime: TestLinkRuntime
+    environment: str
+    url: str
+
+
+def open_endpoint(endpoint_env: str, *, environment: str, env_file: str | None, timeout: int) -> Endpoint:
+    runtime = load_runtime(env_file=env_file, timeout=timeout)
+    selected = validate_environment(environment, runtime.environment)
+    script = _configured_endpoint(endpoint_env)
+    return Endpoint(runtime, selected, f"{_https_base_url(runtime.settings.url)}/{script}")
+
+
+def request_json(endpoint: Endpoint, *, params: dict[str, str] | None = None, body: dict[str, Any] | None = None) -> Any:
+    """GET, or POST once when body is given. Nothing is retried: a repeated POST can duplicate a record."""
+    settings = endpoint.runtime.settings
+    target = f"{endpoint.url}?{urllib.parse.urlencode(params)}" if params else endpoint.url
+    headers = {"X-API-Key": settings.devkey, "Accept": "application/json"}
+    data = None
+    if body is not None:
+        data = json.dumps(body, ensure_ascii=False).encode("utf-8")
+        headers["Content-Type"] = "application/json; charset=utf-8"
+    request = urllib.request.Request(target, data=data, headers=headers)
     try:
-        with _opener.open(request, timeout=timeout) as response:
-            body = response.read()
+        with _opener.open(request, timeout=settings.timeout) as response:
+            answer = response.read()
     except urllib.error.HTTPError as exc:
         with exc:
             detail = "redirect refused" if 300 <= exc.code < 400 else _error_detail(exc.read())
@@ -99,27 +122,20 @@ def _get_rows(url: str, params: dict[str, str], *, api_key: str, timeout: int, f
     except (urllib.error.URLError, OSError) as exc:
         raise TestLinkError(f"TestLink request failed: {exc}", code="HTTP_ERROR") from exc
     try:
-        payload = json.loads(body)
+        return json.loads(answer)
     except ValueError as exc:
         raise TestLinkError("TestLink did not return JSON.", code="UNEXPECTED_RESPONSE") from exc
+
+
+def get_rows(endpoint: Endpoint, params: dict[str, str], *, field: str) -> list[dict[str, Any]]:
+    payload = request_json(endpoint, params=params)
     rows = payload.get(field) if isinstance(payload, dict) and payload.get("ok") is True else None
     if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
         raise TestLinkError(f"TestLink response has no valid {field!r} list.", code="UNEXPECTED_RESPONSE")
     return rows
 
 
-def _fetch(
-    endpoint_env: str, params: dict[str, str], *, environment: str, env_file: str | None, timeout: int, field: str
-) -> tuple[str, list[dict[str, Any]]]:
-    runtime = load_runtime(env_file=env_file, timeout=timeout)
-    selected = validate_environment(environment, runtime.environment)
-    endpoint = _configured_endpoint(endpoint_env)
-    url = f"{_https_base_url(runtime.settings.url)}/{endpoint}"
-    rows = _get_rows(url, params, api_key=runtime.settings.devkey, timeout=runtime.settings.timeout, field=field)
-    return selected, rows
-
-
-def _date_argument(value: Any, name: str) -> date:
+def date_argument(value: Any, name: str) -> date:
     text = str(value or "").strip()
     try:
         if _DATE_RE.fullmatch(text):
@@ -129,7 +145,7 @@ def _date_argument(value: Any, name: str) -> date:
     raise TestLinkError(f"{name} must be a valid YYYY-MM-DD date.", code="INVALID_ARGUMENT")
 
 
-def _integer_argument(value: Any, name: str, *, minimum: int, maximum: int | None = None) -> int:
+def integer_argument(value: Any, name: str, *, minimum: int, maximum: int | None = None) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value < minimum or (maximum and value > maximum):
         limit = f" and at most {maximum}" if maximum else ""
         raise TestLinkError(f"{name} must be an integer of at least {minimum}{limit}.", code="INVALID_ARGUMENT")
@@ -142,7 +158,7 @@ def _boolean_argument(value: Any, name: str) -> bool:
     return value
 
 
-def _hours(row: dict[str, Any]) -> float:
+def row_hours(row: dict[str, Any]) -> float:
     try:
         return float(row.get("working_time") or 0)
     except (TypeError, ValueError) as exc:
@@ -163,21 +179,20 @@ def list_other_tasks(
     if (start_date is None) != (end_date is None):
         raise TestLinkError("Pass both start_date and end_date, or neither.", code="INVALID_ARGUMENT")
     if start_date is not None:
-        start, end = _date_argument(start_date, "start_date"), _date_argument(end_date, "end_date")
+        start, end = date_argument(start_date, "start_date"), date_argument(end_date, "end_date")
         if start > end:
             raise TestLinkError("start_date must not be after end_date.", code="INVALID_ARGUMENT")
         params = {"start_date": start.isoformat(), "end_date": end.isoformat()}
-    selected, rows = _fetch(
-        OTHER_TASKS_ENDPOINT_ENV, params, environment=environment, env_file=env_file, timeout=timeout, field="tasks"
-    )
+    endpoint = open_endpoint(OTHER_TASKS_ENDPOINT_ENV, environment=environment, env_file=env_file, timeout=timeout)
+    rows = get_rows(endpoint, params, field="tasks")
     by_date: dict[str, float] = {}
     for row in rows:
         day = str(row.get("submit_date") or "")
-        by_date[day] = round(by_date.get(day, 0) + _hours(row), 2)
+        by_date[day] = round(by_date.get(day, 0) + row_hours(row), 2)
     return {
         "schema_version": CONTRACT_SCHEMA_VERSION,
         "operation_id": operation_id,
-        "environment": selected,
+        "environment": endpoint.environment,
         "mode": "read-only",
         "range": params or "last 7 days (TestLink default)",
         "total": len(rows),
@@ -224,24 +239,18 @@ def list_release_notes(
 ) -> dict[str, Any]:
     """List release notes assigned to the key owner whose build is still open."""
     filters = {
-        name: _integer_argument(value, name, minimum=1)
+        name: integer_argument(value, name, minimum=1)
         for name, value in (("build_id", build_id), ("testplan_id", testplan_id))
         if value is not None
     }
     if release_note_id is not None:
-        _integer_argument(release_note_id, "release_note_id", minimum=1)
+        integer_argument(release_note_id, "release_note_id", minimum=1)
     _boolean_argument(pending_only, "pending_only")
     _boolean_argument(include_details, "include_details")
-    _integer_argument(limit, "limit", minimum=1, maximum=RELEASE_NOTE_SERVER_LIMIT)
-    _integer_argument(offset, "offset", minimum=0)
-    selected, rows = _fetch(
-        RELEASE_NOTE_ENDPOINT_ENV,
-        {name: str(value) for name, value in filters.items()},
-        environment=environment,
-        env_file=env_file,
-        timeout=timeout,
-        field="release_notes",
-    )
+    integer_argument(limit, "limit", minimum=1, maximum=RELEASE_NOTE_SERVER_LIMIT)
+    integer_argument(offset, "offset", minimum=0)
+    endpoint = open_endpoint(RELEASE_NOTE_ENDPOINT_ENV, environment=environment, env_file=env_file, timeout=timeout)
+    rows = get_rows(endpoint, {name: str(value) for name, value in filters.items()}, field="release_notes")
     # The endpoint ignores parameters it does not know on GET, so a filter must be proven, not assumed.
     if any(str(row.get(name)) != str(value) for row in rows for name, value in filters.items()):
         raise TestLinkError("TestLink returned release notes outside the requested filter.", code="UNEXPECTED_RESPONSE")
@@ -266,7 +275,7 @@ def list_release_notes(
     return {
         "schema_version": CONTRACT_SCHEMA_VERSION,
         "operation_id": operation_id,
-        "environment": selected,
+        "environment": endpoint.environment,
         "mode": "read-only",
         "assigned_total": len(rows),
         "status_counts": dict(sorted(counts.items())),
