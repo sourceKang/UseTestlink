@@ -17,6 +17,8 @@ TESTLINK_AUTHOR_LOGIN=<login>
 TESTLINK_TESTER_ID=<your numeric TestLink user ID>      # required by testlink_link_bug only
 TESTLINK_BUG_LINK_ENDPOINT=<bug-link script name>       # required by testlink_link_bug only
 TESTLINK_WEB_BASE_URL=<TestLink web root>              # optional, same host as TESTLINK_URL
+TESTLINK_OTHER_TASKS_ENDPOINT=<script name>            # required by the worktime toolset only
+TESTLINK_RELEASE_NOTE_ENDPOINT=<script name>           # required by the release-verify toolset only
 ```
 
 `TESTLINK_AGENT_PROFILE` is mandatory and fails closed when omitted. Do not place Redmine credentials in the TestLink MCP env file.
@@ -135,6 +137,32 @@ The `lookup` toolset is the read side of `execution` (target resolution, project
 lists, testcase reads, and latest results) without the legacy duplicates and catalog tools that
 `discovery` also carries.
 
+## Working Hours and Release Note Lists
+
+Two read-only tools use site-specific JSON endpoints under the TestLink web root. Each is exposed
+only by its own toolset (or `all`), never by `discovery` or a preset:
+
+| Toolset | Tool | Returns |
+|---|---|---|
+| `worktime` | `testlink_list_other_tasks` | your recorded working hours, with totals per date |
+| `release-verify` | `testlink_list_release_notes` | release notes assigned to you on open builds, with the latest result |
+
+Set `TESTLINK_OTHER_TASKS_ENDPOINT` or `TESTLINK_RELEASE_NOTE_ENDPOINT` to the script name (a bare
+`name.php`) from the TestLink administrator; without it only that tool returns `CONFIG_MISSING`.
+The tools send `TESTLINK_DEVKEY` in a request header, always over https (also when `TESTLINK_URL`
+uses http) and never through a redirect. Generating a new API key in TestLink invalidates the
+current one for every other tool too.
+
+- `testlink_list_other_tasks`: pass both `start_date` and `end_date`, or neither for the last 7 days.
+  `working_time` is in hours.
+- `testlink_list_release_notes`: filter with `build_id`, `testplan_id`, `release_note_id`, or
+  `pending_only`. `status_counts` covers every assigned note; `matched` and `next_offset` cover the
+  filtered list. `execution_duration` is in minutes. Lists give `details_chars` and a 200-character
+  notes excerpt; use `include_details=true` with `release_note_id` for the full text. TestLink returns
+  at most 500 notes, and a warning says when the list may be cut.
+
+Neither tool writes: submitting hours or a verify result is not supported.
+
 ## Listing Suite Testcases
 
 `list_test_cases` returns one page of a suite's testcases: `limit` (default 200, max 1000) and
@@ -217,7 +245,7 @@ proven.
 ## Tool Boundary
 
 Set `TESTLINK_MCP_TOOLSET` to one name or a comma-separated list. Each name is a toolset
-(`discovery`, `lookup`, `execution`, `maintenance`, `integration`, `all`) or a usage-profile preset, and
+(`discovery`, `lookup`, `execution`, `maintenance`, `integration`, `worktime`, `release-verify`, `all`) or a usage-profile preset, and
 the server exposes the union. Unknown or empty names fail closed. Codex and Claude should enable
 only the task-specific surface; `integration` is reserved for the coordinator child process.
 

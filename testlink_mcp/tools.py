@@ -339,6 +339,58 @@ LATEST_RESULTS_TOOL: dict[str, Any] = {
 }
 
 
+LIST_OTHER_TASKS_TOOL: dict[str, Any] = {
+    "name": "testlink_list_other_tasks",
+    "description": "List your own recorded working hours (Other Tasks), with totals per date. Read-only.",
+    "inputSchema": {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {
+            "operation_id": string("Stable ID for this lookup."),
+            "environment": {"type": "string", "enum": ["corp", "sandbox"]},
+            "start_date": string("YYYY-MM-DD, with end_date; default is the last 7 days."),
+            "end_date": string("YYYY-MM-DD, with start_date."),
+            "env_file": {"type": "string"},
+            "timeout": {"type": "integer", "minimum": 1, "default": 60},
+        },
+        "required": ["operation_id", "environment"],
+    },
+    "annotations": {"readOnlyHint": True},
+}
+
+
+LIST_RELEASE_NOTES_TOOL: dict[str, Any] = {
+    "name": "testlink_list_release_notes",
+    "description": (
+        "List release notes assigned to you on open builds, with their latest verify result. Read-only: "
+        "it never submits a result or closes an issue."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {
+            "operation_id": string("Stable ID for this lookup."),
+            "environment": {"type": "string", "enum": ["corp", "sandbox"]},
+            "build_id": {"type": "integer", "minimum": 1},
+            "testplan_id": {"type": "integer", "minimum": 1},
+            "release_note_id": {"type": "integer", "minimum": 1},
+            "pending_only": {"type": "boolean", "default": False, "description": "Only notes without a result."},
+            "include_details": {
+                "type": "boolean",
+                "default": False,
+                "description": "Full details and notes; can be very long, so combine with release_note_id.",
+            },
+            "limit": {"type": "integer", "minimum": 1, "maximum": 500, "default": 50},
+            "offset": {"type": "integer", "minimum": 0, "default": 0},
+            "env_file": {"type": "string"},
+            "timeout": {"type": "integer", "minimum": 1, "default": 60},
+        },
+        "required": ["operation_id", "environment"],
+    },
+    "annotations": {"readOnlyHint": True},
+}
+
+
 TOOLS = [
     RESOLVE_EXECUTION_TARGET_TOOL,
     LATEST_RESULTS_TOOL,
@@ -348,6 +400,8 @@ TOOLS = [
     CREATE_TESTCASE_TOOL,
     UPDATE_TESTCASE_TOOL,
     MARK_AUTOMATED_TOOL,
+    LIST_OTHER_TASKS_TOOL,
+    LIST_RELEASE_NOTES_TOOL,
     *(tool for tool in LEGACY_TOOLS if tool["name"] not in EXCLUDED_LEGACY_TOOLS),
 ]
 
@@ -356,7 +410,14 @@ TOOLSET_ENV = "TESTLINK_MCP_TOOLSET"
 # An unset toolset must not expose write tools or the legacy delete/create tools that
 # "all" carries; write surfaces (execution, maintenance) and "all" are explicit opt-ins.
 DEFAULT_TOOLSET = "discovery"
+# Site-specific tools that need their own endpoint configuration: only their own toolset (or
+# "all") exposes them, so the default discovery surface stays the same without that setup.
+OPT_IN_TOOLSETS: dict[str, set[str]] = {
+    "worktime": {"testlink_list_other_tasks"},
+    "release-verify": {"testlink_list_release_notes"},
+}
 TOOLSETS: dict[str, set[str]] = {
+    **OPT_IN_TOOLSETS,
     "integration": {"testlink_report_execution", "testlink_link_bug"},
     "execution": {
         "testlink_resolve_execution_target",
@@ -387,6 +448,7 @@ TOOLSETS: dict[str, set[str]] = {
         tool["name"]
         for tool in TOOLS
         if bool(tool.get("annotations", {}).get("readOnlyHint"))
+        and not any(tool["name"] in names for names in OPT_IN_TOOLSETS.values())
     },
     # The read side of "execution" without the legacy duplicates and catalog tools in "discovery".
     "lookup": {
