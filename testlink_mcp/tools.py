@@ -428,6 +428,40 @@ LIST_RELEASE_NOTES_TOOL: dict[str, Any] = {
 }
 
 
+SUBMIT_RELEASE_NOTE_RESULT_TOOL: dict[str, Any] = {
+    "name": "testlink_submit_release_note_result",
+    "description": (
+        "Preview, then submit the verify result of one release note assigned to you. This also changes the "
+        "linked issue: p and x close it, f returns it, a sets Pending. The user decides the result; write "
+        "needs preview_digest."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {
+            "operation_id": string("Stable ID for audit and resume."),
+            "environment": {"type": "string", "enum": ["corp", "sandbox"]},
+            "release_note_id": {"type": "integer", "minimum": 1},
+            "status": {
+                "type": "string",
+                "enum": ["p", "f", "a", "x"],
+                "description": "p Pass, f Fail, a Waived (Fix notes only), x Can't be verified. Omit to update notes only.",
+            },
+            "execution_duration": {"type": "integer", "minimum": 1, "description": "Minutes; required with status."},
+            "notes": string("Also written to the linked issue. Required without status."),
+            "build_id": {"type": "integer", "minimum": 1, "description": "Narrows the lookup."},
+            "write": {"type": "boolean", "default": False},
+            "preview_digest": string("Digest from the reviewed preview."),
+            "audit_dir": string("Writable absolute audit directory."),
+            "env_file": {"type": "string"},
+            "timeout": {"type": "integer", "minimum": 1, "default": 60},
+        },
+        "required": ["operation_id", "environment", "release_note_id"],
+    },
+    "annotations": {"readOnlyHint": False, "destructiveHint": True, "idempotentHint": False},
+}
+
+
 TOOLS = [
     RESOLVE_EXECUTION_TARGET_TOOL,
     LATEST_RESULTS_TOOL,
@@ -440,6 +474,7 @@ TOOLS = [
     LIST_OTHER_TASKS_TOOL,
     SUBMIT_OTHER_TASK_TOOL,
     LIST_RELEASE_NOTES_TOOL,
+    SUBMIT_RELEASE_NOTE_RESULT_TOOL,
     *(tool for tool in LEGACY_TOOLS if tool["name"] not in EXCLUDED_LEGACY_TOOLS),
 ]
 
@@ -452,7 +487,7 @@ DEFAULT_TOOLSET = "discovery"
 # "all") exposes them, so the default discovery surface stays the same without that setup.
 OPT_IN_TOOLSETS: dict[str, set[str]] = {
     "worktime": {"testlink_list_other_tasks", "testlink_submit_other_task"},
-    "release-verify": {"testlink_list_release_notes"},
+    "release-verify": {"testlink_list_release_notes", "testlink_submit_release_note_result"},
 }
 TOOLSETS: dict[str, set[str]] = {
     **OPT_IN_TOOLSETS,

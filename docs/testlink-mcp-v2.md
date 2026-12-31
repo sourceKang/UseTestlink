@@ -147,6 +147,7 @@ its own toolset (or `all`), never by `discovery` or a preset:
 | `worktime` | `testlink_list_other_tasks` | your recorded working hours, with totals per date |
 | `worktime` | `testlink_submit_other_task` | preview, then record or correct one working-hours entry |
 | `release-verify` | `testlink_list_release_notes` | release notes assigned to you on open builds, with the latest result |
+| `release-verify` | `testlink_submit_release_note_result` | preview, then submit one verify result; **changes the linked issue** |
 
 Set `TESTLINK_OTHER_TASKS_ENDPOINT` or `TESTLINK_RELEASE_NOTE_ENDPOINT` to the script name (a bare
 `name.php`) from the TestLink administrator; without it only the tools of that toolset return `CONFIG_MISSING`.
@@ -161,8 +162,6 @@ current one for every other tool too.
   filtered list. `execution_duration` is in minutes. Lists give `details_chars` and a 200-character
   notes excerpt; use `include_details=true` with `release_note_id` for the full text. TestLink returns
   at most 500 notes, and a warning says when the list may be cut.
-
-Submitting a verify result is not supported.
 
 ### Recording working hours
 
@@ -181,6 +180,32 @@ Submitting a verify result is not supported.
   `operation_id` stay blocked.
 - Redmine is never updated: `rm_id` is a reference link, `rm_linked` and `user_id` are not offered, and an
   entry already linked to a Redmine issue is refused with `LINKED_TASK_UNSUPPORTED`.
+
+### Submitting a release note result
+
+`testlink_submit_release_note_result` handles one release note per call. TestLink stores an execution,
+writes the result to the related testcases, and changes the linked Redmine/Jira issue:
+
+| `status` | Meaning | Linked issue |
+|---|---|---|
+| `p` | Pass | closed |
+| `f` | Fail | returned |
+| `a` | Waived, Fix notes only | Pending |
+| `x` | Can't be verified | closed, although nothing was verified |
+
+- `execution_duration` (minutes) is required with a status. Without a status only `notes` is updated;
+  Retest notes accept nothing else.
+- The user decides the result. Before asking for confirmation, read the issue with `redmine_get_issue`
+  (see `pre_write_checks`) and show its current status with the preview: note, issue, effect, related
+  testcases, notes, and duration.
+- Write with the same input, `write=true` and the unchanged `preview_digest`. Any change to the note, such
+  as a result submitted on the web page, needs a new preview.
+- Success needs both the stored result, read back, and the issue status reported by TestLink.
+  `RELEASE_NOTE_ISSUE_MISMATCH` means the result was stored but the issue does not have the expected status.
+  The status a Fail returns to differs per site, so it is reported and only refused when it is empty or
+  still Closed, Resolved, Released or Pending.
+- After `RELEASE_NOTE_INDETERMINATE` or any mismatch never resend: check the note and the issue first.
+- Writing the first related testcase's steps and assigning notes to others are not supported.
 
 ## Listing Suite Testcases
 
