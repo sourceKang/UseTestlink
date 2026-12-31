@@ -7,17 +7,15 @@ entry that is already linked is refused because TestLink would sync Redmine agai
 
 from __future__ import annotations
 
-import html
 import math
 import re
-from pathlib import Path
 from typing import Any, Callable
 
 from qa_mcp_contracts import CONTRACT_SCHEMA_VERSION, assert_safe_contract, payload_digest, validate_preview_digest
-from testlink_agent_core.errors import TestLinkError, normalize_testlink_error
+from testlink_agent_core.errors import TestLinkError
 
-from .audit import find_operation_audits, utc_now_iso, write_operation_audit
 from .config import DEFAULT_AUDIT_DIR, write_client
+from .site_write import finished_operation, invalid, plain_text, post_once, same_text, validate_operation_id
 from .work_api import (
     OTHER_TASKS_ENDPOINT_ENV,
     TASK_TYPES,
@@ -26,7 +24,6 @@ from .work_api import (
     get_rows,
     integer_argument,
     open_endpoint,
-    request_json,
     row_hours,
 )
 
@@ -37,32 +34,16 @@ CASE_TITLE_TYPES = {3, 4}
 MAX_DAY_HOURS = 24
 MAX_TITLE_LENGTH = 255
 _CASE_TITLE_RE = re.compile(r"[A-Za-z0-9_]+-\d+(\s*,\s*[A-Za-z0-9_]+-\d+)*")
-_OPERATION_ID_RE = re.compile(r"[A-Za-z0-9._-]{1,128}")
 EDITABLE_FIELDS = ("working_time", "title", "details", "rm_id")
-# Statuses the endpoint documents as rejected before anything is stored. Every other failure of
-# the POST (500, a gateway error, a timeout, an unreadable answer) may have stored the entry.
-_NOT_WRITTEN_CODES = {f"HTTP_{code}" for code in (301, 302, 303, 307, 308, 400, 401, 403, 404, 405, 409, 422)}
-
-
-def _invalid(message: str) -> TestLinkError:
-    return TestLinkError(message, code="INVALID_ARGUMENT")
-
-
-def _text(value: Any, name: str) -> str:
-    if not isinstance(value, str):
-        raise _invalid(f"{name} must be text.")
-    text = value.replace("\r\n", "\n").strip()
-    if any(ord(char) > 0xFFFF for char in text):
-        raise _invalid(f"{name} must not contain emoji; TestLink cannot store them.")
-    return text
+CODE_PREFIX = "OTHER_TASK"
 
 
 def _title(value: Any, task_type: int) -> str:
-    title = _text(value, "title")
+    title = plain_text(value, "title")
     if not title or len(title) > MAX_TITLE_LENGTH or "\n" in title:
-        raise _invalid(f"title must be one line of 1-{MAX_TITLE_LENGTH} characters.")
+        raise invalid(f"title must be one line of 1-{MAX_TITLE_LENGTH} characters.")
     if task_type in CASE_TITLE_TYPES and not _CASE_TITLE_RE.fullmatch(title):
-        raise _invalid(f"For {TASK_TYPES[task_type]}, title must be testcase IDs such as PRJ-123, PRJ-124.")
+        raise invalid(f"For {TASK_TYPES[task_type]}, title must be testcase IDs such as PRJ-123, PRJ-124.")
     return title
 
 
@@ -74,7 +55,7 @@ def _working_time(value: Any) -> int | float:
         or not 0 < value <= MAX_DAY_HOURS
         or round(value, 2) != value
     ):
-        raise _invalid("working_time must be hours above 0 and at most 24, with at most two decimals.")
+        raise invalid("working_time must be hours above 0 and at most 24, with at most two decimals.")
     return int(value) if value == int(value) else value
 
 
@@ -85,10 +66,10 @@ def _fields(values: dict[str, Any], task_type: int) -> dict[str, Any]:
         fields["working_time"] = _working_time(values["working_time"])
     if values["title"] is not None:
         if task_type == OFF:
-            raise _invalid("Off entries take no title; use details.")
+            raise invalid("Off entries take no title; use details.")
         fields["title"] = _title(values["title"], task_type)
     if values["details"] is not None:
-        fields["details"] = _text(values["details"], "details")
+        fields["details"] = plain_text(values["details"], "details")
     if values["rm_id"] is not None:
         fields["rm_id"] = integer_argument(values["rm_id"], "rm_id", minimum=1)
     return fields
@@ -100,8 +81,7 @@ def _same(field: str, stored: Any, expected: Any) -> bool:
             return abs(float(stored) - float(expected)) < 0.005
         except (TypeError, ValueError):
             return False
-    # The web page may store text HTML-escaped and with its own line endings.
-    return " ".join(html.unescape(str(stored or "")).split()) == " ".join(html.unescape(str(expected or "")).split())
+    return same_text(stored, expected)
 
 
 def _matches(row: dict[str, Any], expected: dict[str, Any]) -> bool:
@@ -113,7 +93,7 @@ def _exact_plan(client: Any, project: Any, plan: Any) -> dict[str, dict[str, str
         wanted = str(name or "").strip().casefold()
         found = [row for row in rows if wanted and str(row.get("name") or "").strip().casefold() == wanted]
         if len(found) != 1:
-            raise _invalid(f"Expected exactly one {label} named {name!r}; found {len(found)}.")
+            raise invalid(f"Expected exactly one {label} named {name!r}; found {len(found)}.")
         return {"id": str(found[0]["id"]), "name": str(found[0]["name"])}
 
     project_row = one("project", project, client.get_projects())
@@ -123,26 +103,26 @@ def _exact_plan(client: Any, project: Any, plan: Any) -> dict[str, dict[str, str
 def _new_entry(endpoint: Endpoint, day: str, values: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
     task_type = values["task_type"]
     if isinstance(task_type, bool) or task_type not in TASK_TYPES:
-        raise _invalid("task_type is required for a new entry: 1 Task, 2 Off, 3 Auto Scripting, 4 TC create/modify.")
+        raise invalid("task_type is required for a new entry: 1 Task, 2 Off, 3 Auto Scripting, 4 TC create/modify.")
     if values["working_time"] is None:
-        raise _invalid("working_time is required for a new entry.")
+        raise invalid("working_time is required for a new entry.")
     fields = _fields(values, task_type)
     request: dict[str, Any] = {"task_type": task_type, "submit_date": day, **fields}
     if task_type == OFF:
         if values["project"] is not None or values["plan"] is not None:
-            raise _invalid("Off entries take no project or plan.")
+            raise invalid("Off entries take no project or plan.")
         return {}, request
     if "title" not in fields:
-        raise _invalid("title is required for this task_type.")
+        raise invalid("title is required for this task_type.")
     if not values["project"] or not values["plan"]:
-        raise _invalid("project and plan are required for this task_type.")
+        raise invalid("project and plan are required for this task_type.")
     target = _exact_plan(write_client(endpoint.runtime), values["project"], values["plan"])
     return target, {**request, "testplan_id": int(target["plan"]["id"])}
 
 
 def _correction(task_id: int, values: dict[str, Any], rows: list[dict[str, Any]]) -> tuple[dict[str, Any], dict[str, Any]]:
     if any(values[name] is not None for name in ("task_type", "project", "plan")):
-        raise _invalid("A correction can change only " + ", ".join(EDITABLE_FIELDS) + "; use the TestLink page for the rest.")
+        raise invalid("A correction can change only " + ", ".join(EDITABLE_FIELDS) + "; use the TestLink page for the rest.")
     found = [row for row in rows if str(row.get("id")) == str(task_id)]
     if len(found) != 1:
         raise TestLinkError(f"You have no entry {task_id} on that submit_date.", code="TASK_NOT_FOUND")
@@ -155,38 +135,8 @@ def _correction(task_id: int, values: dict[str, Any], rows: list[dict[str, Any]]
     fields = _fields(values, int(current.get("task_type") or 0))
     changes = {name: value for name, value in fields.items() if not _same(name, current.get(name), value)}
     if not changes:
-        raise _invalid("The correction changes nothing.")
+        raise invalid("The correction changes nothing.")
     return current, {"id": task_id, **changes}
-
-
-def _previous_operation(operation_id: str, digest: str, audit_dir: str) -> dict[str, Any] | None:
-    """Return the finished result of this operation; fail closed when its outcome is unknown."""
-    finished: tuple[Path, dict[str, Any]] | None = None
-    for path, record in find_operation_audits(operation_id, audit_dir, action=ACTION):
-        status = record.get("status")
-        if status in {"started", "indeterminate", "verification_failed"}:
-            raise TestLinkError(
-                "An earlier write of this operation may have been stored. Check the date with "
-                "testlink_list_other_tasks, and use a new operation_id only if the entry is missing or wrong. "
-                f"Audit: {path.name}",
-                code="OTHER_TASK_INDETERMINATE",
-            )
-        if status == "success":
-            finished = finished or (path, record)
-    if finished is None:
-        return None
-    path, record = finished
-    if record.get("preview_digest") != digest:
-        raise TestLinkError(
-            "This operation_id already recorded a different entry; use a new operation_id.",
-            code="OTHER_TASK_OPERATION_REUSED",
-        )
-    return {
-        "status": "skipped-resume",
-        "verification_status": "verified",
-        "task": record.get("task"),
-        "audit_id": path.name,
-    }
 
 
 def _readback(
@@ -229,8 +179,7 @@ def submit_other_task(
     """Preview, record or correct one working-hours entry of the key owner."""
     # The server does not enforce the input schema, so only a real boolean true may write.
     write = write is True
-    if not _OPERATION_ID_RE.fullmatch(str(operation_id or "")):
-        raise _invalid("operation_id must be 1-128 letters, digits, dots, dashes or underscores.")
+    validate_operation_id(operation_id)
     day = date_argument(submit_date, "submit_date").isoformat()
     if task_id is not None:
         integer_argument(task_id, "task_id", minimum=1)
@@ -240,6 +189,7 @@ def submit_other_task(
     }
     endpoint = open_endpoint(OTHER_TASKS_ENDPOINT_ENV, environment=environment, env_file=env_file, timeout=timeout)
     day_range = {"start_date": day, "end_date": day}
+    check = f"Check {day} with testlink_list_other_tasks."
     base = {
         "schema_version": CONTRACT_SCHEMA_VERSION,
         "operation_id": operation_id,
@@ -247,9 +197,20 @@ def submit_other_task(
     }
     if write:
         # Checked first: after a successful write the day has changed, so its plan cannot be rebuilt.
-        previous = _previous_operation(operation_id, str(preview_digest or ""), audit_dir)
-        if previous is not None:
-            return {**base, "preview_digest": preview_digest, **previous}
+        finished = finished_operation(
+            operation_id=operation_id, digest=str(preview_digest or ""), audit_dir=audit_dir,
+            action=ACTION, code_prefix=CODE_PREFIX, check=check,
+        )
+        if finished is not None:
+            path, earlier = finished
+            return {
+                **base,
+                "preview_digest": preview_digest,
+                "status": "skipped-resume",
+                "verification_status": "verified",
+                "task": earlier.get("task"),
+                "audit_id": path.name,
+            }
 
     before = get_rows(endpoint, day_range, field="tasks")
     if any(str(row.get("submit_date")) != day for row in before):
@@ -267,7 +228,7 @@ def submit_other_task(
     replaced = row_hours(current) if current else 0
     new_total = round(day_total - replaced + float(request.get("working_time", replaced)), 2)
     if new_total > MAX_DAY_HOURS:
-        raise _invalid(f"{day} would total {new_total} hours, more than {MAX_DAY_HOURS}.")
+        raise invalid(f"{day} would total {new_total} hours, more than {MAX_DAY_HOURS}.")
 
     # Possible duplicates and the corrected entry are part of the digest, so a change to either
     # after the review needs a new preview. Unrelated entries of the same day do not.
@@ -310,53 +271,30 @@ def submit_other_task(
         }
 
     validate_preview_digest(contract_plan, str(preview_digest or ""))
-    record = {**base, "action": ACTION, "preview_digest": preview_digest, "plan": contract_plan}
-    started = write_operation_audit({**record, "status": "started", "started_at": utc_now_iso()}, audit_dir)
-    response: Any = None
-    try:
-        response = request_json(endpoint, body=request)
-        if not isinstance(response, dict) or response.get("ok") is not True:
-            raise TestLinkError("TestLink did not confirm the write.", code="UNEXPECTED_RESPONSE")
+
+    def verify(response: dict[str, Any]) -> dict[str, Any]:
         after = get_rows(endpoint, day_range, field="tasks")
         task = _readback(before, after, request, current)
-    except Exception as exc:
-        error = normalize_testlink_error(exc)
-        rejected = response is None and error.code in _NOT_WRITTEN_CODES
-        write_operation_audit(
-            {
-                **record,
-                "status": "failed" if rejected else "indeterminate",
-                "response": response,
-                "error": error.to_dict(),
-                "finished_at": utc_now_iso(),
-            },
-            audit_dir,
-            audit_id=started.name,
-        )
-        if rejected:
-            raise TestLinkError(f"Nothing was recorded. {error.message}", code=error.code) from exc
-        raise TestLinkError(
-            f"The entry may have been recorded; do not resend. Check {day} with testlink_list_other_tasks. "
-            f"Cause: {error.message} Audit: {started.name}",
-            code="OTHER_TASK_INDETERMINATE",
-        ) from exc
-    completed = write_operation_audit(
-        {
-            **record,
+        return {
             "status": "success" if task else "verification_failed",
             "verification_status": "verified" if task else "verification_failed",
-            "response": response,
             "task": task,
             "readback": after,
-            "finished_at": utc_now_iso(),
-        },
-        audit_dir,
-        audit_id=started.name,
+        }
+
+    outcome, audit_id = post_once(
+        endpoint,
+        record={**base, "action": ACTION, "preview_digest": preview_digest, "plan": contract_plan},
+        request=request,
+        audit_dir=audit_dir,
+        code_prefix=CODE_PREFIX,
+        check=check,
+        verify=verify,
     )
-    if task is None:
+    if outcome["task"] is None:
         raise TestLinkError(
-            f"TestLink accepted the write but {day} does not show the exact entry; do not resend. Check it with "
-            f"testlink_list_other_tasks. Audit: {completed.name}",
+            f"TestLink accepted the write but {day} does not show the exact entry; do not resend. {check} "
+            f"Audit: {audit_id}",
             code="OTHER_TASK_READBACK_MISMATCH",
         )
     return {
@@ -364,9 +302,9 @@ def submit_other_task(
         "preview_digest": preview_digest,
         "status": "success",
         "verification_status": "verified",
-        "task": task,
-        "day_total_hours": round(sum(row_hours(row) for row in after), 2),
-        "audit_id": completed.name,
+        "task": outcome["task"],
+        "day_total_hours": round(sum(row_hours(row) for row in outcome["readback"]), 2),
+        "audit_id": audit_id,
     }
 
 

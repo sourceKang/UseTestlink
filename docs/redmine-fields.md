@@ -22,7 +22,9 @@ do not commit corporate project identifiers or field IDs to this public reposito
 
 Closing released bugs is normally a manual QA action in the corporate TestLink. Agents may prepare a
 read-only list of close candidates; an agent closes an issue only through `redmine_close_issue` after
-the user confirmed it (see Closing An Issue), and never changes any other status.
+the user confirmed it (see Closing An Issue), or as the stated effect of a release-note result the user
+confirmed in `testlink_submit_release_note_result` (see `docs/testlink-mcp-v2.md`), and never changes any
+other status.
 
 ## Required Target Configuration
 
