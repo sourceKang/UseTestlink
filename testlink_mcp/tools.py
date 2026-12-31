@@ -359,6 +359,43 @@ LIST_OTHER_TASKS_TOOL: dict[str, Any] = {
 }
 
 
+SUBMIT_OTHER_TASK_TOOL: dict[str, Any] = {
+    "name": "testlink_submit_other_task",
+    "description": (
+        "Preview, then record or correct one of your own working-hours entries (Other Tasks). Entries "
+        "cannot be deleted through the API. Never updates Redmine. Write needs preview_digest."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {
+            "operation_id": string("Stable ID for audit and resume."),
+            "environment": {"type": "string", "enum": ["corp", "sandbox"]},
+            "submit_date": string("YYYY-MM-DD. For a correction: the entry's current date."),
+            "task_id": {"type": "integer", "minimum": 1, "description": "Only to correct an existing entry."},
+            "task_type": {
+                "type": "integer",
+                "enum": [1, 2, 3, 4],
+                "description": "New entry only: 1 Task, 2 Off, 3 Auto Scripting, 4 TC create/modify.",
+            },
+            "working_time": {"type": "number", "exclusiveMinimum": 0, "maximum": 24, "description": "Hours."},
+            "project": string("Exact name; new entry, not for Off."),
+            "plan": string("Exact name; new entry, not for Off."),
+            "title": string("Not for Off. Types 3 and 4: case IDs such as PRJ-123, PRJ-124."),
+            "details": {"type": "string"},
+            "rm_id": {"type": "integer", "minimum": 1, "description": "Redmine issue, reference link only."},
+            "write": {"type": "boolean", "default": False},
+            "preview_digest": string("Digest from the reviewed preview."),
+            "audit_dir": string("Writable absolute audit directory."),
+            "env_file": {"type": "string"},
+            "timeout": {"type": "integer", "minimum": 1, "default": 60},
+        },
+        "required": ["operation_id", "environment", "submit_date"],
+    },
+    "annotations": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False},
+}
+
+
 LIST_RELEASE_NOTES_TOOL: dict[str, Any] = {
     "name": "testlink_list_release_notes",
     "description": (
@@ -401,6 +438,7 @@ TOOLS = [
     UPDATE_TESTCASE_TOOL,
     MARK_AUTOMATED_TOOL,
     LIST_OTHER_TASKS_TOOL,
+    SUBMIT_OTHER_TASK_TOOL,
     LIST_RELEASE_NOTES_TOOL,
     *(tool for tool in LEGACY_TOOLS if tool["name"] not in EXCLUDED_LEGACY_TOOLS),
 ]
@@ -413,7 +451,7 @@ DEFAULT_TOOLSET = "discovery"
 # Site-specific tools that need their own endpoint configuration: only their own toolset (or
 # "all") exposes them, so the default discovery surface stays the same without that setup.
 OPT_IN_TOOLSETS: dict[str, set[str]] = {
-    "worktime": {"testlink_list_other_tasks"},
+    "worktime": {"testlink_list_other_tasks", "testlink_submit_other_task"},
     "release-verify": {"testlink_list_release_notes"},
 }
 TOOLSETS: dict[str, set[str]] = {

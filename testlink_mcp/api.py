@@ -16,13 +16,14 @@ from testlink_agent_core.policy import validate_testcase_row_policy
 from testlink_agent_core.resolver import NameResolver
 from testlink_agent_core.testcases import compare_testcase_readback, validate_testcase_steps
 
-from . import custom_api, work_api
+from . import custom_api, work_api, worktime
 from .audit import find_operation_audits, utc_now_iso, write_operation_audit
 from .config import DEFAULT_AUDIT_DIR, load_runtime, validate_environment, write_client
 from .tools import EXCLUDED_LEGACY_TOOLS, TOOLS
 
 
 ALLOWED_TOOL_NAMES = {tool["name"] for tool in TOOLS}
+SITE_HANDLERS = {**work_api.HANDLERS, **worktime.HANDLERS}
 
 # Set only by qa-integration-agent for the short-lived child it keeps open for
 # one preview or execute batch. The child then authenticates once and resolves
@@ -2125,9 +2126,9 @@ def testlink_mark_automated(
 
 
 def call_tool(name: str, arguments: dict[str, Any] | None = None) -> dict[str, Any]:
-    if name in work_api.HANDLERS:
+    if name in SITE_HANDLERS:
         try:
-            return _success(work_api.HANDLERS[name](**(arguments or {})))
+            return _success(SITE_HANDLERS[name](**(arguments or {})))
         except Exception as exc:
             operation_id = str((arguments or {}).get("operation_id") or "unknown-operation")
             return _failure(operation_id, name.removeprefix("testlink_").replace("_", "-"), exc)

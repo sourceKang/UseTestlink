@@ -139,16 +139,17 @@ lists, testcase reads, and latest results) without the legacy duplicates and cat
 
 ## Working Hours and Release Note Lists
 
-Two read-only tools use site-specific JSON endpoints under the TestLink web root. Each is exposed
-only by its own toolset (or `all`), never by `discovery` or a preset:
+These tools use site-specific JSON endpoints under the TestLink web root. Each is exposed only by
+its own toolset (or `all`), never by `discovery` or a preset:
 
 | Toolset | Tool | Returns |
 |---|---|---|
 | `worktime` | `testlink_list_other_tasks` | your recorded working hours, with totals per date |
+| `worktime` | `testlink_submit_other_task` | preview, then record or correct one working-hours entry |
 | `release-verify` | `testlink_list_release_notes` | release notes assigned to you on open builds, with the latest result |
 
 Set `TESTLINK_OTHER_TASKS_ENDPOINT` or `TESTLINK_RELEASE_NOTE_ENDPOINT` to the script name (a bare
-`name.php`) from the TestLink administrator; without it only that tool returns `CONFIG_MISSING`.
+`name.php`) from the TestLink administrator; without it only the tools of that toolset return `CONFIG_MISSING`.
 The tools send `TESTLINK_DEVKEY` in a request header, always over https (also when `TESTLINK_URL`
 uses http) and never through a redirect. Generating a new API key in TestLink invalidates the
 current one for every other tool too.
@@ -161,7 +162,25 @@ current one for every other tool too.
   notes excerpt; use `include_details=true` with `release_note_id` for the full text. TestLink returns
   at most 500 notes, and a warning says when the list may be cut.
 
-Neither tool writes: submitting hours or a verify result is not supported.
+Submitting a verify result is not supported.
+
+### Recording working hours
+
+`testlink_submit_other_task` handles one entry per call, for the API key owner only:
+
+- New entry: `submit_date`, `task_type`, `working_time` (hours), and, except for Off, `project`, `plan`
+  (exact names) and `title`. `task_type` and `submit_date` have no default.
+- Correction: `task_id` with the entry's current `submit_date`. Only `working_time`, `title`, `details`
+  and `rm_id` can change; omitted fields keep their value. The API cannot delete an entry.
+- The preview shows the request, the entries already recorded that day, the day total before and after,
+  and possible duplicates (same type, plan and title). A day above 24 hours is refused.
+- Write with the same input, `write=true` and the unchanged `preview_digest`, after the user confirmed.
+  If the corrected entry or the possible duplicates changed since the preview, preview again.
+- The entry is read back. `OTHER_TASK_INDETERMINATE` or `OTHER_TASK_READBACK_MISMATCH` means it may have
+  been stored: never resend, check the date with `testlink_list_other_tasks` first. Later writes of that
+  `operation_id` stay blocked.
+- Redmine is never updated: `rm_id` is a reference link, `rm_linked` and `user_id` are not offered, and an
+  entry already linked to a Redmine issue is refused with `LINKED_TASK_UNSUPPORTED`.
 
 ## Listing Suite Testcases
 
@@ -259,7 +278,7 @@ The same preset names select the matching redmine-mcp surface (see `docs/redmine
 project can set one profile name on every server it registers.
 
 When `TESTLINK_MCP_TOOLSET` is unset, the server exposes only the read-only `discovery`
-toolset. Write tools (`execution`, `maintenance`) and `all` — which also carries legacy tools
+toolset. Write tools (`execution`, `maintenance`, `worktime`) and `all` — which also carries legacy tools
 such as `delete_execution` and `add_case_to_plan` — must be selected explicitly. Releases up to
 v1.9.0 defaulted to `all`, so a registration without the variable exposed those tools.
 
