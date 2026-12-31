@@ -169,6 +169,15 @@ def row_hours(row: dict[str, Any]) -> float:
         raise TestLinkError("TestLink returned a non-numeric working_time.", code="UNEXPECTED_RESPONSE") from exc
 
 
+def compact_task(row: dict[str, Any]) -> dict[str, Any]:
+    """Drop the owner (always the key owner) and empty fields; the hours always stay."""
+    return {
+        name: value
+        for name, value in row.items()
+        if name == "working_time" or (name != "user_id" and value not in (None, "", 0, "0"))
+    }
+
+
 def list_other_tasks(
     *,
     operation_id: str,
@@ -202,7 +211,7 @@ def list_other_tasks(
         "total": len(rows),
         "total_hours": round(sum(by_date.values()), 2),
         "hours_by_date": dict(sorted(by_date.items())),
-        "tasks": [{**row, "task_type_name": TASK_TYPES.get(row.get("task_type"))} for row in rows],
+        "tasks": [{**compact_task(row), "task_type_name": TASK_TYPES.get(row.get("task_type"))} for row in rows],
     }
 
 

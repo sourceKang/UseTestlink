@@ -57,7 +57,9 @@ def handle_request(message: dict[str, Any]) -> dict[str, Any] | None:
                 "content": [
                     {
                         "type": "text",
-                        "text": json.dumps(redact_secrets(result), indent=2, ensure_ascii=False, default=str),
+                        "text": json.dumps(
+                            redact_secrets(result), ensure_ascii=False, separators=(",", ":"), default=str
+                        ),
                     }
                 ],
                 "isError": not bool(result.get("ok")),

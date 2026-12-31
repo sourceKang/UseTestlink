@@ -156,7 +156,7 @@ uses http) and never through a redirect. Generating a new API key in TestLink in
 current one for every other tool too.
 
 - `testlink_list_other_tasks`: pass both `start_date` and `end_date`, or neither for the last 7 days.
-  `working_time` is in hours.
+  `working_time` is in hours. Empty fields (`details`, `region`, `rm_id`, `rm_linked`) are left out.
 - `testlink_list_release_notes`: filter with `build_id`, `testplan_id`, `release_note_id`, or
   `pending_only`. `status_counts` covers every assigned note; `matched` and `next_offset` cover the
   filtered list. `execution_duration` is in minutes. Lists give `details_chars` and a 200-character
@@ -174,13 +174,18 @@ the same preview. HTTP 500, any other 502, or a timeout may have stored somethin
 
 - New entry: `submit_date`, `task_type`, `working_time` (hours), and, except for Off, `project`, `plan`
   (exact names) and `title`. `task_type` and `submit_date` have no default.
-- Correction: `task_id` with the entry's current `submit_date`. Only `working_time`, `title`, `details`
-  and `rm_id` can change; omitted fields keep their value. The API cannot delete an entry.
+- Correction: `task_id` with the entry's current `submit_date`, plus only what changes: `working_time`,
+  `title`, `details`, `rm_id`, `task_type`, the test plan (`project` and `plan` together) or the date
+  (`new_submit_date`). Omitted fields keep their value. Types 3 and 4 need testcase IDs as title. Changing
+  to or from Off is refused, because the endpoint does not document what happens to the title and plan.
+  The API cannot delete an entry.
 - The preview shows the request, the entries already recorded that day, the day total before and after,
-  and possible duplicates (same type, plan and title). A day above 24 hours is refused.
+  and possible duplicates (same type, plan and title). A day above 24 hours is refused. A move shows both
+  dates, and is only verified when the entry is on the new date and gone from the old one.
 - Write with the same input, `write=true` and the unchanged `preview_digest`, after the user confirmed.
   If the corrected entry or the possible duplicates changed since the preview, preview again.
-- The entry is read back. `OTHER_TASK_INDETERMINATE` or `OTHER_TASK_READBACK_MISMATCH` means it may have
+- The entry is read back; a verified write returns only its id, date and the day totals, and the audit file
+  keeps the whole entry. `OTHER_TASK_INDETERMINATE` or `OTHER_TASK_READBACK_MISMATCH` means it may have
   been stored: never resend, check the date with `testlink_list_other_tasks` first. Later writes of that
   `operation_id` stay blocked.
 - Redmine is never updated: `rm_id` is a reference link, `rm_linked` and `user_id` are not offered, and an

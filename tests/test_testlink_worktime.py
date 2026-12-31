@@ -6,6 +6,7 @@ import os
 import tempfile
 import unittest
 import urllib.error
+import urllib.parse
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -16,6 +17,7 @@ from testlink_mcp.tools import SUBMIT_OTHER_TASK_TOOL, TOOLSETS, tools_for_tools
 
 API_KEY = "testlink-secret"
 DAY = "2026-01-05"
+NEXT_DAY = "2026-01-06"
 
 
 def row(task_id, **overrides):
@@ -38,7 +40,10 @@ class FakeTestLink:
 
     def open(self, request, timeout):
         if request.get_method() == "GET":
-            return io.BytesIO(json.dumps({"ok": True, "tasks": self.rows}).encode("utf-8"))
+            query = urllib.parse.parse_qs(urllib.parse.urlsplit(request.full_url).query)
+            (start,), (end,) = query["start_date"], query["end_date"]
+            rows = [item for item in self.rows if start <= item["submit_date"] <= end]
+            return io.BytesIO(json.dumps({"ok": True, "tasks": rows}).encode("utf-8"))
         body = json.loads(request.data.decode("utf-8"))
         self.posts.append(body)
         if self.error is None or self.store_on_error:
@@ -119,8 +124,11 @@ class WorktimeTests(unittest.TestCase):
         outcome = self.preview(server, details="第一章", rm_id=123)
         self.assertEqual("preview", outcome["mode"])
         self.assertEqual("create", outcome["operation"])
-        self.assertEqual({"now": 2, "after": 3.5}, outcome["day_total_hours"])
-        self.assertEqual([1], [item["id"] for item in outcome["existing_entries_that_day"]])
+        self.assertEqual({DAY: {"now": 2, "after": 3.5}}, outcome["day_total_hours"])
+        self.assertEqual(
+            [{"id": 1, "task_type": 1, "testplan_id": 200, "title": "Review plan", "working_time": 2}],
+            outcome["existing_entries_that_day"],
+        )
         self.assertEqual("Demo Plan", outcome["target"]["plan"]["name"])
         self.assertIn("e-mails", " ".join(outcome["side_effects"]))
         self.assertEqual(
@@ -136,11 +144,13 @@ class WorktimeTests(unittest.TestCase):
         result = self.write(server, details="Tom &amp; Ann\r\nline 2")
         self.assertTrue(result["ok"], result)
         self.assertEqual("verified", result["result"]["verification_status"])
-        self.assertEqual(3.5, result["result"]["day_total_hours"])
+        self.assertEqual({DAY: 3.5}, result["result"]["day_total_hours"])
+        self.assertEqual({"id": 901, "submit_date": DAY}, result["result"]["task"])
         self.assertEqual(1, len(server.posts))
         self.assertFalse({"rm_linked", "user_id", "id"} & set(server.posts[0]))
         audit = self.audits()
         self.assertEqual(["success"], [item["status"] for item in audit])
+        self.assertEqual("Write report", audit[0]["task"]["title"])
         self.assertNotIn(API_KEY, str(audit))
 
     def test_repeating_a_finished_operation_does_not_write_again(self) -> None:
@@ -241,10 +251,11 @@ class WorktimeTests(unittest.TestCase):
         outcome = self.preview(server, task_id=7, working_time=2.5, title="Review plan")
         self.assertEqual("correct", outcome["operation"])
         self.assertEqual({"id": 7, "working_time": 2.5}, outcome["request"])
-        self.assertEqual({"now": 5, "after": 5.5}, outcome["day_total_hours"])
+        self.assertEqual({DAY: {"now": 5, "after": 5.5}}, outcome["day_total_hours"])
+        self.assertEqual({"id": 7, "title": "Review plan", "working_time": 2}, outcome["current"])
         result = self.write(server, outcome["preview_digest"], task_id=7, working_time=2.5, title="Review plan")
         self.assertTrue(result["ok"], result)
-        self.assertEqual("old", result["result"]["task"]["details"])
+        self.assertEqual("old", server.rows[0]["details"])
         self.assertEqual([{"id": 7, "working_time": 2.5}], server.posts)
 
     def test_correction_detects_changes_before_and_after_the_write(self) -> None:
@@ -260,10 +271,69 @@ class WorktimeTests(unittest.TestCase):
         server = FakeTestLink([row(7), row(8, rm_linked=1), row(9, task_type=2, testplan_id=0, title="")])
         self.assert_error(self.call(server, task_id=8, working_time=3), "LINKED_TASK_UNSUPPORTED")
         self.assert_error(self.call(server, task_id=99, working_time=3), "TASK_NOT_FOUND")
-        for overrides in ({"task_type": 3}, {"plan": "Demo Plan"}, {}, {"working_time": 2}):
+        for overrides in (
+            {"task_type": 3}, {"task_type": 5}, {"task_type": 2}, {"task_type": 1}, {"plan": "Other Plan"},
+            {"project": "DemoProject"}, {"project": "DemoProject", "plan": "Missing"},
+            {"project": "DemoProject", "plan": "Demo Plan"}, {"new_submit_date": DAY},
+            {"new_submit_date": "2026-02-30"}, {}, {"working_time": 2},
+        ):
             with self.subTest(overrides=overrides):
                 self.assert_error(self.call(server, task_id=7, **overrides), "INVALID_ARGUMENT")
-        self.assert_error(self.call(server, task_id=9, title="Holiday"), "INVALID_ARGUMENT")
+        for overrides in (
+            {"title": "Holiday"}, {"project": "DemoProject", "plan": "Demo Plan"},
+            {"task_type": 1, "title": "Work", "project": "DemoProject", "plan": "Demo Plan"},
+        ):
+            with self.subTest(off=overrides):
+                self.assert_error(self.call(server, task_id=9, **overrides), "INVALID_ARGUMENT")
+        self.assertEqual([], server.posts)
+
+    def test_correction_changes_type_and_plan(self) -> None:
+        server = FakeTestLink([row(7), row(8, task_type=3, testplan_id=201, title="PRJ-1")])
+        change = {"task_id": 7, "task_type": 3, "title": "PRJ-1", "project": "DemoProject", "plan": "Other Plan"}
+        outcome = self.preview(server, **change)
+        self.assertEqual({"id": 7, "task_type": 3, "title": "PRJ-1", "testplan_id": 201}, outcome["request"])
+        self.assertEqual("Auto Scripting", outcome["task_type_name"])
+        self.assertEqual("Other Plan", outcome["target"]["plan"]["name"])
+        self.assertEqual({"id": 7, "title": "Review plan", "task_type": 1, "testplan_id": 200}, outcome["current"])
+        self.assertEqual([8], [item["id"] for item in outcome["possible_duplicates"]])
+        self.assertEqual(1, len(outcome["warnings"]))
+        self.assertTrue(self.write(server, outcome["preview_digest"], **change)["ok"])
+        # Back to Task needs no new title.
+        self.assertTrue(self.write(server, operation_id="hours-2", task_id=8, task_type=1)["ok"])
+        self.assertEqual([outcome["request"], {"id": 8, "task_type": 1}], server.posts)
+
+    def test_correction_moves_an_entry_to_another_date(self) -> None:
+        server = FakeTestLink([row(7), row(8, working_time=3), row(9, submit_date=NEXT_DAY)])
+        change = {"task_id": 7, "new_submit_date": NEXT_DAY, "working_time": 4}
+        outcome = self.preview(server, **change)
+        self.assertEqual({"id": 7, "submit_date": NEXT_DAY, "working_time": 4}, outcome["request"])
+        self.assertEqual({DAY: {"now": 5, "after": 3}, NEXT_DAY: {"now": 2, "after": 6}}, outcome["day_total_hours"])
+        self.assertEqual([9], [item["id"] for item in outcome["existing_entries_on_new_date"]])
+        self.assertEqual([9], [item["id"] for item in outcome["possible_duplicates"]])
+        result = self.write(server, outcome["preview_digest"], **change)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual({"id": 7, "submit_date": NEXT_DAY}, result["result"]["task"])
+        self.assertEqual({DAY: 3, NEXT_DAY: 6}, result["result"]["day_total_hours"])
+        self.assertEqual([outcome["request"]], server.posts)
+        again = self.write(server, outcome["preview_digest"], **change)
+        self.assertEqual("skipped-resume", again["result"]["status"])
+        self.assertEqual(1, len(server.posts))
+
+    def test_move_is_refused_or_reported_when_it_does_not_fit(self) -> None:
+        full = FakeTestLink([row(7), row(9, submit_date=NEXT_DAY, working_time=23)])
+        self.assert_error(self.call(full, task_id=7, new_submit_date=NEXT_DAY), "INVALID_ARGUMENT")
+        self.assert_error(self.call(full, new_submit_date=NEXT_DAY), "INVALID_ARGUMENT")
+        self.assertEqual([], full.posts)
+        ignored = FakeTestLink([row(7)])
+        ignored.stored_overrides = {"submit_date": DAY}
+        result = self.write(ignored, operation_id="move-1", task_id=7, new_submit_date=NEXT_DAY)
+        self.assert_error(result, "OTHER_TASK_READBACK_MISMATCH")
+        self.assertIn(f"{DAY} and {NEXT_DAY}", result["error"]["error"]["message"])
+        copied = FakeTestLink([row(7)])
+        copied.store = lambda body: copied.rows.append({**copied.rows[0], **body})
+        self.assert_error(
+            self.write(copied, operation_id="move-2", task_id=7, new_submit_date=NEXT_DAY), "OTHER_TASK_READBACK_MISMATCH"
+        )
 
     def test_off_needs_no_plan_and_case_types_need_case_ids(self) -> None:
         server = FakeTestLink()

@@ -42,7 +42,8 @@ CASE_TITLE_TYPES = {3, 4}
 MAX_DAY_HOURS = 24
 MAX_TITLE_LENGTH = 255
 _CASE_TITLE_RE = re.compile(r"[A-Za-z0-9_]+-\d+(\s*,\s*[A-Za-z0-9_]+-\d+)*")
-EDITABLE_FIELDS = ("working_time", "title", "details", "rm_id")
+IDENTITY_FIELDS = ("task_type", "testplan_id", "title")
+SUMMARY_FIELDS = ("id", *IDENTITY_FIELDS, "working_time")
 CODE_PREFIX = "OTHER_TASK"
 
 
@@ -65,6 +66,12 @@ def _working_time(value: Any) -> int | float:
     ):
         raise invalid("working_time must be hours above 0 and at most 24, with at most two decimals.")
     return int(value) if value == int(value) else value
+
+
+def _task_type(value: Any) -> int:
+    if isinstance(value, bool) or value not in TASK_TYPES:
+        raise invalid("task_type must be 1 Task, 2 Off, 3 Auto Scripting or 4 TC create/modify.")
+    return int(value)
 
 
 def _fields(values: dict[str, Any], task_type: int) -> dict[str, Any]:
@@ -109,9 +116,7 @@ def _exact_plan(client: Any, project: Any, plan: Any) -> dict[str, dict[str, str
 
 
 def _new_entry(endpoint: Endpoint, day: str, values: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
-    task_type = values["task_type"]
-    if isinstance(task_type, bool) or task_type not in TASK_TYPES:
-        raise invalid("task_type is required for a new entry: 1 Task, 2 Off, 3 Auto Scripting, 4 TC create/modify.")
+    task_type = _task_type(values["task_type"])
     if values["working_time"] is None:
         raise invalid("working_time is required for a new entry.")
     fields = _fields(values, task_type)
@@ -128,9 +133,10 @@ def _new_entry(endpoint: Endpoint, day: str, values: dict[str, Any]) -> tuple[di
     return target, {**request, "testplan_id": int(target["plan"]["id"])}
 
 
-def _correction(task_id: int, values: dict[str, Any], rows: list[dict[str, Any]]) -> tuple[dict[str, Any], dict[str, Any]]:
-    if any(values[name] is not None for name in ("task_type", "project", "plan")):
-        raise invalid("A correction can change only " + ", ".join(EDITABLE_FIELDS) + "; use the TestLink page for the rest.")
+def _correction(
+    endpoint: Endpoint, task_id: int, new_day: str | None, values: dict[str, Any], rows: list[dict[str, Any]]
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    """Return the stored entry, the plan it moves to (if any) and the request with only the changes."""
     found = [row for row in rows if str(row.get("id")) == str(task_id)]
     if len(found) != 1:
         raise TestLinkError(f"You have no entry {task_id} on that submit_date.", code="TASK_NOT_FOUND")
@@ -140,11 +146,50 @@ def _correction(task_id: int, values: dict[str, Any], rows: list[dict[str, Any]]
             "This entry is linked to a Redmine issue and changing it would update that issue; use the TestLink page.",
             code="LINKED_TASK_UNSUPPORTED",
         )
-    fields = _fields(values, int(current.get("task_type") or 0))
+    old_type = int(current.get("task_type") or 0)
+    task_type = old_type if values["task_type"] is None else _task_type(values["task_type"])
+    if task_type != old_type and OFF in (task_type, old_type):
+        # The endpoint does not document what happens to the title and plan, so it cannot be verified.
+        raise invalid("An entry cannot be changed to or from Off here; use the TestLink page.")
+    fields = _fields(values, task_type)
+    if task_type != old_type:
+        fields["task_type"] = task_type
+        if task_type in CASE_TITLE_TYPES and "title" not in fields:
+            _title(current.get("title"), task_type)
+    target: dict[str, Any] = {}
+    if values["project"] is not None or values["plan"] is not None:
+        if task_type == OFF:
+            raise invalid("Off entries take no project or plan.")
+        if not values["project"] or not values["plan"]:
+            raise invalid("Pass project and plan together to change the test plan.")
+        target = _exact_plan(write_client(endpoint.runtime), values["project"], values["plan"])
+        fields["testplan_id"] = int(target["plan"]["id"])
+    if new_day is not None:
+        fields["submit_date"] = new_day
     changes = {name: value for name, value in fields.items() if not _same(name, current.get(name), value)}
     if not changes:
         raise invalid("The correction changes nothing.")
-    return current, {"id": task_id, **changes}
+    return current, target, {"id": task_id, **changes}
+
+
+def _read_day(endpoint: Endpoint, day: str) -> list[dict[str, Any]]:
+    rows = get_rows(endpoint, {"start_date": day, "end_date": day}, field="tasks")
+    if any(str(row.get("submit_date")) != day for row in rows):
+        raise TestLinkError("TestLink returned entries outside the requested date.", code="UNEXPECTED_RESPONSE")
+    return rows
+
+
+def _total(rows: list[dict[str, Any]]) -> float:
+    return round(sum(row_hours(row) for row in rows), 2)
+
+
+def _summary(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [{name: row.get(name) for name in SUMMARY_FIELDS} for row in rows]
+
+
+def _stored_id(task: Any) -> dict[str, Any] | None:
+    # The caller already has the verified content; the audit file keeps the whole entry.
+    return {name: task.get(name) for name in ("id", "submit_date")} if isinstance(task, dict) else None
 
 
 def _readback(
@@ -171,6 +216,7 @@ def submit_other_task(
     environment: str,
     submit_date: str,
     task_id: int | None = None,
+    new_submit_date: str | None = None,
     task_type: int | None = None,
     working_time: int | float | None = None,
     project: str | None = None,
@@ -191,13 +237,18 @@ def submit_other_task(
     day = date_argument(submit_date, "submit_date").isoformat()
     if task_id is not None:
         integer_argument(task_id, "task_id", minimum=1)
+    new_day = None if new_submit_date is None else date_argument(new_submit_date, "new_submit_date").isoformat()
+    if new_day is not None and task_id is None:
+        raise invalid("new_submit_date only moves an existing entry; pass its task_id.")
     values = {
         "task_type": task_type, "working_time": working_time, "project": project, "plan": plan,
         "title": title, "details": details, "rm_id": rm_id,
     }
     endpoint = open_endpoint(OTHER_TASKS_ENDPOINT_ENV, environment=environment, env_file=env_file, timeout=timeout)
-    day_range = {"start_date": day, "end_date": day}
-    check = f"Check {day} with testlink_list_other_tasks."
+    moved = new_day is not None and new_day != day
+    entry_day = new_day if moved else day
+    days = f"{day} and {entry_day}" if moved else day
+    check = f"Check {days} with testlink_list_other_tasks."
     base = {
         "schema_version": CONTRACT_SCHEMA_VERSION,
         "operation_id": operation_id,
@@ -216,27 +267,32 @@ def submit_other_task(
                 "preview_digest": preview_digest,
                 "status": "skipped-resume",
                 "verification_status": "verified",
-                "task": earlier.get("task"),
+                "task": _stored_id(earlier.get("task")),
                 "audit_id": path.name,
             }
 
-    before = get_rows(endpoint, day_range, field="tasks")
-    if any(str(row.get("submit_date")) != day for row in before):
-        raise TestLinkError("TestLink returned entries outside the requested date.", code="UNEXPECTED_RESPONSE")
+    before = _read_day(endpoint, day)
     current: dict[str, Any] | None = None
     target: dict[str, Any] = {}
     duplicates: list[dict[str, Any]] = []
     if task_id is None:
         target, request = _new_entry(endpoint, day, values)
-        identity = {name: request[name] for name in ("task_type", "testplan_id", "title") if name in request}
-        duplicates = [row for row in before if _matches(row, identity)]
     else:
-        current, request = _correction(task_id, values, before)
-    day_total = round(sum(row_hours(row) for row in before), 2)
+        current, target, request = _correction(endpoint, task_id, new_day, values, before)
+    entry_rows = _read_day(endpoint, entry_day) if moved else before
+    if current is None or any(name in request for name in ("submit_date", *IDENTITY_FIELDS)):
+        entry = {**(current or {}), **request}
+        identity = {name: entry[name] for name in IDENTITY_FIELDS if name in entry}
+        others = [row for row in entry_rows if current is None or str(row.get("id")) != str(task_id)]
+        duplicates = [row for row in others if _matches(row, identity)]
     replaced = row_hours(current) if current else 0
-    new_total = round(day_total - replaced + float(request.get("working_time", replaced)), 2)
-    if new_total > MAX_DAY_HOURS:
-        raise invalid(f"{day} would total {new_total} hours, more than {MAX_DAY_HOURS}.")
+    hours = float(request.get("working_time", replaced))
+    totals = {entry_day: {"now": _total(entry_rows)}}
+    totals[entry_day]["after"] = round(totals[entry_day]["now"] - (0 if moved else replaced) + hours, 2)
+    if moved:
+        totals[day] = {"now": _total(before), "after": round(_total(before) - replaced, 2)}
+    if totals[entry_day]["after"] > MAX_DAY_HOURS:
+        raise invalid(f"{entry_day} would total {totals[entry_day]['after']} hours, more than {MAX_DAY_HOURS}.")
 
     # Possible duplicates and the corrected entry are part of the digest, so a change to either
     # after the review needs a new preview. Unrelated entries of the same day do not.
@@ -254,8 +310,9 @@ def submit_other_task(
         warnings = []
         if duplicates:
             warnings.append(
-                f"{len(duplicates)} entry with the same type, plan and title already exists on {day}; "
-                "writing adds another one. To change it, pass its id as task_id."
+                f"{len(duplicates)} entry with the same type, plan and title already exists on {entry_day}; "
+                + ("this change makes another one." if current else
+                   "writing adds another one. To change it, pass its id as task_id.")
             )
         return {
             **base,
@@ -264,13 +321,15 @@ def submit_other_task(
             "planned_write": True,
             "operation": "correct" if current else "create",
             "submit_date": day,
-            "task_type_name": TASK_TYPES.get((current or request).get("task_type")),
+            "task_type_name": TASK_TYPES.get({**(current or {}), **request}.get("task_type")),
             "target": target,
             "request": request,
-            "current": current,
-            "existing_entries_that_day": before,
-            "day_total_hours": {"now": day_total, "after": new_total},
-            "possible_duplicates": duplicates,
+            # Only what identifies the entry and what changes; the digest covers the whole entry.
+            "current": current and {name: current.get(name) for name in dict.fromkeys(("id", "title", *request))},
+            "existing_entries_that_day": _summary(before),
+            **({"existing_entries_on_new_date": _summary(entry_rows)} if moved else {}),
+            "day_total_hours": totals,
+            "possible_duplicates": _summary(duplicates),
             "side_effects": [
                 "Recorded under the API key owner. The API cannot delete an entry.",
                 "Redmine is not updated; rm_id is only a reference link.",
@@ -282,13 +341,16 @@ def submit_other_task(
     validate_preview_digest(contract_plan, str(preview_digest or ""))
 
     def verify(response: dict[str, Any]) -> dict[str, Any]:
-        after = get_rows(endpoint, day_range, field="tasks")
+        after = _read_day(endpoint, entry_day)
+        left = _read_day(endpoint, day) if moved else []
         task = _readback(before, after, request, current)
+        if any(str(row.get("id")) == str(task_id) for row in left):
+            task = None
         return {
             "status": "success" if task else "verification_failed",
             "verification_status": "verified" if task else "verification_failed",
             "task": task,
-            "readback": after,
+            "readback": after + left,
         }
 
     outcome, audit_id = post_once(
@@ -302,7 +364,7 @@ def submit_other_task(
     )
     if outcome["task"] is None:
         raise TestLinkError(
-            f"TestLink accepted the write but {day} does not show the exact entry; do not resend. {check} "
+            f"TestLink accepted the write but {days} does not show the exact entry; do not resend. {check} "
             f"Audit: {audit_id}",
             code="OTHER_TASK_READBACK_MISMATCH",
         )
@@ -311,8 +373,10 @@ def submit_other_task(
         "preview_digest": preview_digest,
         "status": "success",
         "verification_status": "verified",
-        "task": outcome["task"],
-        "day_total_hours": round(sum(row_hours(row) for row in outcome["readback"]), 2),
+        "task": _stored_id(outcome["task"]),
+        "day_total_hours": {
+            name: _total([row for row in outcome["readback"] if row.get("submit_date") == name]) for name in totals
+        },
         "audit_id": audit_id,
     }
 

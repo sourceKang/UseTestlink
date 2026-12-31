@@ -50,14 +50,14 @@ Do not publish a release tag from an unreviewed or partially merged branch.
 Install once per Windows user, not once per consuming project:
 
 ```powershell
-pipx install "git+https://github.com/sourceKang/UseTestlink.git@v1.9.16"
+pipx install "git+https://github.com/sourceKang/UseTestlink.git@v1.9.17"
 ```
 
 If an editable or obsolete installation already exists, replace it explicitly:
 
 ```powershell
 pipx uninstall testlink-agent
-pipx install "git+https://github.com/sourceKang/UseTestlink.git@v1.9.16"
+pipx install "git+https://github.com/sourceKang/UseTestlink.git@v1.9.17"
 ```
 
 Run `pipx ensurepath` once if the pipx binary directory is not already on `PATH`, then
@@ -195,15 +195,20 @@ administrator) and append the names, for example `TESTLINK_MCP_TOOLSET=manual-qa
 They use the existing devKey; do not generate a new one, because that disables the current key for every
 tool. A submitted verify result also closes, returns, or sets Pending the linked issue, so review each
 preview together with the current issue status. TestLink may send the same notification e-mails as its
-web page. The first real write of each tool has not been exercised
+web page. The first real release-note result has not been exercised
 against a live server: check that entry on the TestLink page. Other toolsets and presets are unchanged.
 Run `testlink-agent install-skills` to get the new `testlink-worktime` and `testlink-release-verify`
 skills.
 
+From v1.9.17, `testlink_submit_other_task` can also correct the date, type and test plan of an entry, and
+the three MCP servers answer with compact JSON (same content, no indentation). Worktime previews and write
+results leave out repeated or empty fields; `day_total_hours` is now keyed by date.
+The first correction of a date, type or test plan has not been exercised against a live server either.
+
 After a newer reviewed tag is published:
 
 ```powershell
-pipx install --force "git+https://github.com/sourceKang/UseTestlink.git@v1.9.16"
+pipx install --force "git+https://github.com/sourceKang/UseTestlink.git@v1.9.17"
 ```
 
 Run `testlink-agent install-skills` to refresh the installed skills. Change any toolset setting
@@ -218,7 +223,7 @@ reproducible release identity.
 Reinstall the previously approved tag:
 
 ```powershell
-pipx install --force "git+https://github.com/sourceKang/UseTestlink.git@v1.9.15"
+pipx install --force "git+https://github.com/sourceKang/UseTestlink.git@v1.9.16"
 ```
 
 Restart Codex and verify the installed version. Rollback changes only the local MCP
