@@ -2,8 +2,12 @@ from __future__ import annotations
 
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
+from qa_integration_agent import server as qa_server
+from redmine_mcp import server as redmine_server
 from testlink_agent_core.token_budget import build_token_budget_report
+from testlink_mcp import server as testlink_server
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -100,6 +104,18 @@ class TokenBudgetTests(unittest.TestCase):
         instructions = build_token_budget_report(ROOT)["always_loaded_instructions"]
         self.assertLessEqual(instructions["AGENTS.md"]["characters"], 2500)
         self.assertLessEqual(instructions["testlink-agent/SKILL.md"]["characters"], 1800)
+
+    def test_tool_results_are_compact_json(self) -> None:
+        payload = {"ok": True, "result": {"title": "測試", "items": [1, 2]}}
+        call = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "demo", "arguments": {}}}
+        for server in (testlink_server, redmine_server, qa_server):
+            with (
+                self.subTest(server=server.__name__),
+                patch.object(server, "tools_for_toolset", return_value=[{"name": "demo"}]),
+                patch.object(server, "call_tool", return_value=payload),
+            ):
+                text = server.handle_request(call)["result"]["content"][0]["text"]
+                self.assertEqual('{"ok":true,"result":{"title":"測試","items":[1,2]}}', text)
 
 
 if __name__ == "__main__":
