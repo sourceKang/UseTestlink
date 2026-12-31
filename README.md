@@ -61,7 +61,7 @@ For MCPs shared by other Codex projects, install a tagged GitHub release into an
 isolated user environment. Do not point those projects at `D:\UseTestlink`:
 
 ```powershell
-pipx install "git+https://github.com/sourceKang/UseTestlink.git@v1.9.15"
+pipx install "git+https://github.com/sourceKang/UseTestlink.git@v1.9.16"
 ```
 
 This installs the following console entrypoints:
@@ -206,6 +206,12 @@ through the corporate bug-link endpoint (`TESTLINK_BUG_LINK_ENDPOINT`). It alway
 given status, TestLink adds a Redmine note on the first link per build, and the link itself
 cannot be read back, so a write ends as `submitted` with `verification_status=link_unverified`.
 It requires `TESTLINK_TESTER_ID` and `TESTLINK_BUG_LINK_ENDPOINT` in the TestLink MCP env file.
+
+Two opt-in toolsets use site-specific endpoints and are in no preset: `worktime`
+(`testlink_list_other_tasks`, `testlink_submit_other_task`) for your own working hours, and
+`release-verify` (`testlink_list_release_notes`, `testlink_submit_release_note_result`) for release
+notes assigned to you. A submitted verify result also changes the linked issue. Both need their
+endpoint name in the TestLink MCP env file.
 
 The pure server does not expose the integrated `testlink_upload_report`, legacy
 `report_result`/`report_results_batch`, legacy `link_bug`, or `overwrite_result` paths. See

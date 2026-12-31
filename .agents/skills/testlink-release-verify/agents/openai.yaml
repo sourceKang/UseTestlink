@@ -1,0 +1,4 @@
+interface:
+  display_name: "TestLink Release Verify"
+  short_description: "List assigned release notes and submit one confirmed verify result."
+  default_prompt: "Use $testlink-release-verify to list my release notes that still need a result."

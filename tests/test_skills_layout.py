@@ -25,10 +25,14 @@ WRITE_TOOL_PHRASES = {
         "testlink_create_build": "creating a build",
         "testlink_link_bug": "linking a Redmine bug",
     },
+    "testlink-worktime": {"testlink_submit_other_task": "recording or correcting one entry"},
+    "testlink-release-verify": {"testlink_submit_release_note_result": "submitting one verify result"},
 }
 SKILL_TOOLS = {
     "redmine-issue": lambda: redmine_tools("issue") + redmine_tools("close"),
     "testlink-execution": lambda: testlink_tools("execution"),
+    "testlink-worktime": lambda: testlink_tools("worktime"),
+    "testlink-release-verify": lambda: testlink_tools("release-verify"),
 }
 
 

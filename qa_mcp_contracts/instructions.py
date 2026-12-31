@@ -18,7 +18,8 @@ def skill_instructions(skills: str) -> str:
 
 
 TESTLINK_INSTRUCTIONS = skill_instructions(
-    "`testlink-execution` (results, builds, bug links) or `testlink-testcase-maintenance` (create or update testcases)"
+    "`testlink-execution` (results, builds, bug links), `testlink-testcase-maintenance` (create or update testcases), "
+    "`testlink-worktime` (working hours) or `testlink-release-verify` (release note results)"
 )
 REDMINE_INSTRUCTIONS = skill_instructions("`redmine-issue`")
 QA_INSTRUCTIONS = skill_instructions("`qa-report-import`")

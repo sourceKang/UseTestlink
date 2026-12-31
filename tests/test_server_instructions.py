@@ -13,7 +13,15 @@ from testlink_mcp.server import handle_request as testlink_handle_request
 
 SKILLS = Path(__file__).resolve().parents[1] / ".agents" / "skills"
 SERVERS = {
-    "testlink-mcp": (testlink_handle_request, {"testlink-execution", "testlink-testcase-maintenance"}),
+    "testlink-mcp": (
+        testlink_handle_request,
+        {
+            "testlink-execution",
+            "testlink-testcase-maintenance",
+            "testlink-worktime",
+            "testlink-release-verify",
+        },
+    ),
     "redmine-mcp": (redmine_handle_request, {"redmine-issue"}),
     "qa-integration-agent": (qa_handle_request, {"qa-report-import"}),
 }

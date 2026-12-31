@@ -20,10 +20,19 @@ Claude（或 Codex）開啟時自動在背景啟動、關閉時一併結束，�
 | `manual-qa` | 手動或半自動測試、直接開 bug | 逐筆回報結果、關聯 bug、建 build、查 TC；預覽並建立 Redmine bug 與留言 | `testlink-mcp`、`redmine-mcp` |
 | `bug-tracking` | 查詢與追蹤，不寫入 | 查 TC、查最新結果、搜尋與閱讀 Redmine issue | `testlink-mcp`、`redmine-mcp` |
 
+另有兩個選用功能，不在任何情境內，要用時把名稱加在 `TESTLINK_MCP_TOOLSET` 後面，例如
+`manual-qa,worktime,release-verify`：
+
+| 名稱 | 可以做的事 | 另外需要 |
+|---|---|---|
+| `worktime` | 查詢、填寫、修正自己的工時（Other Tasks） | 工時端點名稱 |
+| `release-verify` | 查詢指派給自己的 Release Note，回填驗證結果（**會連帶改 issue 狀態**） | Release Note 端點名稱 |
+
 不確定時先用 `bug-tracking`：它完全唯讀，之後再改設定即可。
 
-所有寫入（回報結果、關聯 bug、建 build、改 TC、建 bug、留言）都會先產生預覽，你確認後
-才會寫入，並在本機留下 audit 紀錄。agent 不會幫你關單或改 Redmine 狀態。
+所有寫入（回報結果、關聯 bug、建 build、改 TC、建 bug、留言、工時、驗證結果）都會先產生預覽，你確認後
+才會寫入，並在本機留下 audit 紀錄。agent 不會自行關單或改 Redmine 狀態；
+只有你確認過預覽的關單或 Release Note 驗證結果才會改變 issue 狀態。
 
 ## 2. 事前準備
 
@@ -93,6 +102,10 @@ TESTLINK_BUG_LINK_ENDPOINT=<bug 關聯端點名稱，例如 name.php>
 
 # batch-import：新增 TC 需要
 TESTLINK_AUTHOR_LOGIN=<你的 TestLink 登入帳號>
+
+# 選用：worktime、release-verify 各自需要
+TESTLINK_OTHER_TASKS_ENDPOINT=<工時端點名稱，例如 name.php>
+TESTLINK_RELEASE_NOTE_ENDPOINT=<Release Note 端點名稱，例如 name.php>
 ```
 
 - `TESTLINK_AGENT_PROFILE` 一定要明確設定：公司正式環境用 `corp`，自架測試環境用 `sandbox`。
@@ -100,6 +113,8 @@ TESTLINK_AUTHOR_LOGIN=<你的 TestLink 登入帳號>
   沒填時關聯 bug 會回 `CONFIG_MISSING`，不會改用共用帳號。
 - `TESTLINK_BUG_LINK_ENDPOINT` 是公司 TestLink 用來關聯 bug 的端點名稱，只填檔名（例如
   `name.php`），不能有路徑或參數。沒有預設值，沒填時同樣回 `CONFIG_MISSING`。
+- `TESTLINK_OTHER_TASKS_ENDPOINT`、`TESTLINK_RELEASE_NOTE_ENDPOINT` 同樣只填檔名，向 TestLink 管理者取得。
+  這兩個功能用同一把 devKey，**不需要重新產生**；重新產生會讓舊 key 立即失效，其他工具也會斷線。
 - `bug-tracking` 情境只需要前三行。
 
 ### 4.2 `redmine_mcp.env`
@@ -264,7 +279,12 @@ Redmine 可以請 agent 用 `redmine_get_issue` 讀一張你知道的 issue。
   Automated；確認後才修改，TC 的修改人會變成你。
 - **audit 路徑**：從 Claude Desktop 寫入時，`audit_dir` 要給可寫入的絕對路徑；Desktop 啟動 MCP
   的工作目錄不可寫。
-- agent 不會關單、改狀態、改 assignee 或 fixed version，這些仍由你在 TestLink／Redmine 操作。
+- **填工時（`worktime`）**：每次一筆，預覽會列出當天已有的紀錄與總工時。API 不能刪除紀錄，只能修正。
+- **回填 Release Note（`release-verify`）**：每次一筆。`p`、`x` 會關閉 issue，`f` 退回，`a` 改為 Pending，
+  結果與 notes 也會寫進相關 TC 與 issue。送出前 agent 會先查 issue 目前狀態給你看；結果由你決定。
+- **工時或 Release Note 回 `INDETERMINATE` 或 `MISMATCH`**：可能已經寫入，不要重送，先查詢確認。
+- agent 不會自行決定關單或改狀態，也不會改 assignee 或 `fixed_version_id`。只有你確認過預覽，才會用
+  `redmine_close_issue`（`close` toolset）關單，或回填 Release Note 結果。
 
 ## 8. 升級
 
@@ -284,7 +304,7 @@ Redmine 可以請 agent 用 `redmine_get_issue` 讀一張你知道的 issue。
 | 狀況 | 原因與處理 |
 |---|---|
 | 看不到某個工具 | toolset 不包含它；確認 `*_TOOLSET` 的值，改完要重啟用戶端 |
-| `CONFIG_MISSING`（`TESTLINK_TESTER_ID` 或 `TESTLINK_BUG_LINK_ENDPOINT`） | env 檔缺少該行，補上後重啟 |
+| `CONFIG_MISSING`（`TESTLINK_TESTER_ID` 或任一 `TESTLINK_*_ENDPOINT`） | env 檔缺少該行，補上後重啟 |
 | `TESTLINK_AGENT_PROFILE must be explicitly set` | env 檔沒有設定 `corp` 或 `sandbox` |
 | `ENVIRONMENT_REQUIRED`（Redmine） | `redmine_mcp.env` 缺少 `REDMINE_ENV` |
 | 寫入時 `[WinError 5]` 或路徑在 `System32` | `audit_dir` 沒給可寫入的絕對路徑 |
