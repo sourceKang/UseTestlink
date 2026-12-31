@@ -83,7 +83,9 @@ def _error_detail(body: bytes) -> str:
         payload = json.loads(body)
     except ValueError:
         return ""
-    return str(payload.get("error") or "")[:500] if isinstance(payload, dict) else ""
+    if not isinstance(payload, dict) or payload.get("ok") is not False:
+        return ""
+    return str(payload.get("error") or "")[:500]
 
 
 @dataclass(frozen=True)
@@ -117,7 +119,9 @@ def request_json(endpoint: Endpoint, *, params: dict[str, str] | None = None, bo
         with exc:
             detail = "redirect refused" if 300 <= exc.code < 400 else _error_detail(exc.read())
         raise TestLinkError(
-            f"TestLink answered HTTP {exc.code}" + (f": {detail}" if detail else "."), code=f"HTTP_{exc.code}"
+            f"TestLink answered HTTP {exc.code}" + (f": {detail}" if detail else "."),
+            code=f"HTTP_{exc.code}",
+            raw={"endpoint_error": bool(detail) and exc.code >= 400},
         ) from exc
     except (urllib.error.URLError, OSError) as exc:
         raise TestLinkError(f"TestLink request failed: {exc}", code="HTTP_ERROR") from exc

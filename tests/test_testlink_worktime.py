@@ -65,6 +65,10 @@ def http_error(code, message="rejected"):
     return urllib.error.HTTPError("https://testlink.example.com/x.php", code, "error", {}, io.BytesIO(body))
 
 
+def gateway_error():
+    return urllib.error.HTTPError("https://testlink.example.com/x.php", 502, "error", {}, io.BytesIO(b"<html>Bad Gateway"))
+
+
 class WorktimeTests(unittest.TestCase):
     def setUp(self) -> None:
         folder = tempfile.TemporaryDirectory()
@@ -118,6 +122,7 @@ class WorktimeTests(unittest.TestCase):
         self.assertEqual({"now": 2, "after": 3.5}, outcome["day_total_hours"])
         self.assertEqual([1], [item["id"] for item in outcome["existing_entries_that_day"]])
         self.assertEqual("Demo Plan", outcome["target"]["plan"]["name"])
+        self.assertIn("e-mails", " ".join(outcome["side_effects"]))
         self.assertEqual(
             {"task_type": 1, "submit_date": DAY, "working_time": 1.5, "title": "Write report", "details": "第一章",
              "rm_id": 123, "testplan_id": 200},
@@ -177,7 +182,7 @@ class WorktimeTests(unittest.TestCase):
     def test_ambiguous_failures_block_every_later_write_of_the_operation(self) -> None:
         cases = {
             "HTTP 500": {"error": http_error(500), "store_on_error": True},
-            "gateway": {"error": http_error(502)},
+            "gateway": {"error": gateway_error()},
             "timeout": {"error": TimeoutError("timed out"), "store_on_error": True},
             "not confirmed": {"answer": {"ok": False}},
         }
@@ -205,11 +210,12 @@ class WorktimeTests(unittest.TestCase):
 
     def test_a_documented_rejection_can_be_retried(self) -> None:
         server = FakeTestLink()
-        server.error = http_error(403, "no right on this plan")
         digest = self.preview(server)["preview_digest"]
-        result = self.write(server, digest)
-        self.assert_error(result, "HTTP_403")
-        self.assertIn("no right on this plan", result["error"]["error"]["message"])
+        for code in (403, 502):
+            server.error = http_error(code, "no right on this plan")
+            result = self.write(server, digest)
+            self.assert_error(result, f"HTTP_{code}")
+            self.assertIn("no right on this plan", result["error"]["error"]["message"])
         server.error = None
         self.assertTrue(self.write(server, digest)["ok"])
 

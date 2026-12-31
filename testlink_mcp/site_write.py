@@ -13,10 +13,19 @@ from .audit import find_operation_audits, utc_now_iso, write_operation_audit
 from .work_api import Endpoint, request_json
 
 
+# The endpoints run the same code as the web page, mail included, and do not say who receives it.
+MAIL_EFFECT = "TestLink may send the same notification e-mails as its web page."
 _OPERATION_ID_RE = re.compile(r"[A-Za-z0-9._-]{1,128}")
 # Statuses the endpoints document as rejected before anything is stored. Every other failure of
 # the POST (500, a gateway error, a timeout, an unreadable answer) may have stored something.
 _NOT_WRITTEN_CODES = {f"HTTP_{code}" for code in (301, 302, 303, 307, 308, 400, 401, 403, 404, 405, 409, 422)}
+
+
+def _not_written(error: TestLinkError) -> bool:
+    # 502 means "issue tracker unreadable, nothing written" only when the endpoint itself says so in
+    # its JSON answer; a proxy can also answer 502 after the endpoint stored something.
+    from_endpoint = isinstance(error.raw, dict) and error.raw.get("endpoint_error") is True
+    return error.code in _NOT_WRITTEN_CODES or (error.code == "HTTP_502" and from_endpoint)
 
 
 def invalid(message: str) -> TestLinkError:
@@ -89,7 +98,7 @@ def post_once(
         outcome = verify(response)
     except Exception as exc:
         error = normalize_testlink_error(exc)
-        rejected = response is None and error.code in _NOT_WRITTEN_CODES
+        rejected = response is None and _not_written(error)
         write_operation_audit(
             {
                 **record,

@@ -19,8 +19,8 @@ description: Use for listing TestLink release notes assigned to you (Release Not
 | `x` | Can't be verified | 關閉（沒有驗證也會關） |
 
 1. 驗證結果、執行時間（分鐘）與 notes 由使用者決定；agent 可以整理證據，不可自行判定 Pass 或 Fail。
-2. 產生 preview，再依 `pre_write_checks` 用 `redmine_get_issue` 查 issue 目前狀態。查不到就說明，不可略過。
-3. 向使用者列出：release note、issue 與主旨、目前狀態 → 影響、會一併寫入結果的 TC、notes（也會寫進 issue）、執行時間與警告。
+2. 產生 preview，再依 `pre_write_checks` 用 `redmine_get_issue` 查 issue 目前狀態。查不到就說明，不可略過。issue 尚未 release 時 TestLink 會拒絕寫入結果（HTTP 409），先告知使用者，不要送出。
+3. 向使用者列出：release note、issue 與主旨、目前狀態 → 影響、會一併寫入結果的 TC、notes（也會寫進 issue）、執行時間、`side_effects`（每次都新增一筆執行記錄；TestLink 可能和網頁一樣寄出通知信）與警告。
 4. 使用者對這一筆明確確認後，以相同輸入、未變更的 `preview_digest`、`write=true` 寫入一次。不可把一次確認套用到其他項目。
 5. 結果須為 `verified`，回報 `issue` 的實際狀態。回 `RELEASE_NOTE_INDETERMINATE`、`RELEASE_NOTE_READBACK_MISMATCH` 或 `RELEASE_NOTE_ISSUE_MISMATCH` 時不可重送，先查 release note 與 issue 再回報使用者；不可改用 `redmine_close_issue` 補關單，除非使用者另行確認。
 

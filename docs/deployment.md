@@ -194,7 +194,8 @@ you and submit one verify result). To enable them, add `TESTLINK_OTHER_TASKS_END
 administrator) and append the names, for example `TESTLINK_MCP_TOOLSET=manual-qa,worktime,release-verify`.
 They use the existing devKey; do not generate a new one, because that disables the current key for every
 tool. A submitted verify result also closes, returns, or sets Pending the linked issue, so review each
-preview together with the current issue status. The first real write of each tool has not been exercised
+preview together with the current issue status. TestLink may send the same notification e-mails as its
+web page. The first real write of each tool has not been exercised
 against a live server: check that entry on the TestLink page. Other toolsets and presets are unchanged.
 Run `testlink-agent install-skills` to get the new `testlink-worktime` and `testlink-release-verify`
 skills.

@@ -12,7 +12,7 @@ description: Use for listing your own TestLink working hours (Other Tasks Submit
 新增或修正用 `testlink_submit_other_task`，每次一筆：
 
 1. 日期、`task_type`、工時（小時）、project、plan、標題都由使用者提供或確認；缺少就問，不可自行猜測或補滿工時。`task_type` 為 3、4 時標題填 case ID；Off 不填 project、plan、標題。
-2. 產生 preview，向使用者列出：要寫入的內容、當天已有的紀錄、寫入前後總工時、可能重複的項目與警告。
+2. 產生 preview，向使用者列出：要寫入的內容、當天已有的紀錄、寫入前後總工時、可能重複的項目、`side_effects`（TestLink 可能和網頁一樣寄出通知信）與警告。
 3. 使用者明確確認後，以相同輸入、未變更的 `preview_digest`、`write=true` 寫入一次。多筆就逐筆預覽，可一次列給使用者確認，再逐筆寫入。
 4. 結果須為 `verified`。回 `OTHER_TASK_INDETERMINATE` 或 `OTHER_TASK_READBACK_MISMATCH` 時不可重送，先用 `testlink_list_other_tasks` 查當天紀錄並回報使用者。
 

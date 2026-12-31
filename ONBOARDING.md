@@ -282,6 +282,7 @@ Redmine 可以請 agent 用 `redmine_get_issue` 讀一張你知道的 issue。
 - **填工時（`worktime`）**：每次一筆，預覽會列出當天已有的紀錄與總工時。API 不能刪除紀錄，只能修正。
 - **回填 Release Note（`release-verify`）**：每次一筆。`p`、`x` 會關閉 issue，`f` 退回，`a` 改為 Pending，
   結果與 notes 也會寫進相關 TC 與 issue。送出前 agent 會先查 issue 目前狀態給你看；結果由你決定。
+- **通知信**：寫入工時或 Release Note 時，TestLink 可能和網頁操作一樣寄出通知信。
 - **工時或 Release Note 回 `INDETERMINATE` 或 `MISMATCH`**：可能已經寫入，不要重送，先查詢確認。
 - agent 不會自行決定關單或改狀態，也不會改 assignee 或 `fixed_version_id`。只有你確認過預覽，才會用
   `redmine_close_issue`（`close` toolset）關單，或回填 Release Note 結果。

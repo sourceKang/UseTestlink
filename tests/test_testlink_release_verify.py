@@ -64,6 +64,10 @@ def http_error(code):
     return urllib.error.HTTPError("https://testlink.example.com/x.php", code, "error", {}, io.BytesIO(body))
 
 
+def gateway_error():
+    return urllib.error.HTTPError("https://testlink.example.com/x.php", 502, "error", {}, io.BytesIO(b"<html>Bad Gateway"))
+
+
 class ReleaseVerifyTests(unittest.TestCase):
     def setUp(self) -> None:
         folder = tempfile.TemporaryDirectory()
@@ -116,7 +120,9 @@ class ReleaseVerifyTests(unittest.TestCase):
                 effects = " ".join(outcome["side_effects"])
                 self.assertIn(f"Issue 123 will be {effect}.", effects)
                 self.assertIn("PRJ-1,PRJ-2", effects)
+                self.assertIn("e-mails", effects)
                 self.assertIn("redmine_get_issue", outcome["pre_write_checks"][0])
+                self.assertIn("409", outcome["pre_write_checks"][1])
                 self.assertEqual(1 if status == "x" else 0, len(outcome["warnings"]))
         self.assertNotIn("details", outcome["release_note"])
         self.assertEqual(5000, outcome["release_note"]["details_chars"])
@@ -196,7 +202,7 @@ class ReleaseVerifyTests(unittest.TestCase):
         self.assertEqual([], server.posts)
 
     def test_ambiguous_failure_blocks_and_documented_rejection_can_be_retried(self) -> None:
-        for index, error in enumerate((http_error(500), http_error(502), TimeoutError("timed out"))):
+        for index, error in enumerate((http_error(500), gateway_error(), TimeoutError("timed out"))):
             server = FakeTestLink()
             server.error = error
             operation = {"operation_id": f"ambiguous-{index}"}
@@ -206,11 +212,12 @@ class ReleaseVerifyTests(unittest.TestCase):
             self.assert_error(self.write(server, digest, **operation), "RELEASE_NOTE_INDETERMINATE")
             self.assertEqual(1, len(server.posts))
         server = FakeTestLink()
-        server.error = http_error(409)
         digest = self.preview(server)["preview_digest"]
-        rejected = self.write(server, digest)
-        self.assert_error(rejected, "HTTP_409")
-        self.assertIn("not released", rejected["error"]["error"]["message"])
+        for code in (409, 502):
+            server.error = http_error(code)
+            rejected = self.write(server, digest)
+            self.assert_error(rejected, f"HTTP_{code}")
+            self.assertIn("not released", rejected["error"]["error"]["message"])
         server.error = None
         self.assertTrue(self.write(server, digest)["ok"])
 
@@ -222,6 +229,8 @@ class ReleaseVerifyTests(unittest.TestCase):
             self.assertEqual("notes only", outcome["status_name"])
             self.assertIsNone(outcome["issue"]["effect"])
             self.assertNotIn("will be", " ".join(outcome["side_effects"]))
+            self.assertIn("also for notes only", " ".join(outcome["side_effects"]))
+            self.assertEqual(1, len(outcome["pre_write_checks"]))
             done = self.write(server, operation_id=f"notes-{index}", **only_notes)
             self.assertTrue(done["ok"], done)
             self.assertEqual("not-changed-by-notes", done["result"]["issue"]["outcome"])

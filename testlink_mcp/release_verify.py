@@ -13,7 +13,15 @@ from qa_mcp_contracts import CONTRACT_SCHEMA_VERSION, assert_safe_contract, payl
 from testlink_agent_core.errors import TestLinkError
 
 from .config import DEFAULT_AUDIT_DIR
-from .site_write import finished_operation, invalid, plain_text, post_once, same_text, validate_operation_id
+from .site_write import (
+    MAIL_EFFECT,
+    finished_operation,
+    invalid,
+    plain_text,
+    post_once,
+    same_text,
+    validate_operation_id,
+)
 from .work_api import (
     NOTE_TYPES,
     RELEASE_NOTE_ENDPOINT_ENV,
@@ -171,7 +179,10 @@ def submit_release_note_result(
             )
         if status == "x" and issue_id:
             warnings.append("Can't be verified also closes the issue, although nothing was verified.")
-        effects = ["TestLink stores it under the API key owner; it cannot be deleted through the API."]
+        effects = [
+            "TestLink adds an execution record under the API key owner, also for notes only; the API cannot delete it.",
+            MAIL_EFFECT,
+        ]
         if status:
             if note.get("relate_tc"):
                 effects.append(f"The result is also written to the related testcases: {note['relate_tc']}.")
@@ -179,6 +190,11 @@ def submit_release_note_result(
                 effects.append(f"Issue {issue_id} will be {ISSUE_EFFECTS[status]}.")
         if "notes" in request and issue_id:
             effects.append(f"The notes are also written to issue {issue_id}.")
+        checks: list[str] = []
+        if issue_id:
+            checks.append(f"Read issue {issue_id} with redmine_get_issue and show the user its current status.")
+            if status:
+                checks.append("The issue must already be released; otherwise TestLink refuses the result (HTTP 409).")
         return {
             **base,
             "mode": "preview",
@@ -193,9 +209,7 @@ def submit_release_note_result(
             "status_name": STATUSES.get(status) if status else "notes only",
             "issue": {"id": issue_id or None, "effect": ISSUE_EFFECTS[status] if status and issue_id else None},
             "side_effects": effects,
-            "pre_write_checks": (
-                [f"Read issue {issue_id} with redmine_get_issue and show the user its current status."] if issue_id else []
-            ),
+            "pre_write_checks": checks,
             "warnings": warnings,
         }
 
